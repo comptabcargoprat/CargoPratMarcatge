@@ -1,0 +1,1562 @@
+-- =====================================================================
+-- CargoPratMarcatge · 02.Esquema.sql
+-- Supabase (Postgres 15+). Executar sencer a Supabase > SQL Editor.
+-- Es pot tornar a executar (create or replace / if not exists / on conflict).
+-- Cap secret en aquest fitxer: tokens i claus es generen dins la BD.
+-- Regles: vegeu 01.Regles.md · Permisos: 03.Permisos.md
+-- Convencions: noms de taules/columnes en català sense accents; funcions
+--   públiques alumne_* (rol anon) i f_* (formadors, rol authenticated);
+--   ajudes internes a l'esquema "interna" (no exposat per l'API).
+-- RPC alumne_*: retornen jsonb {ok, codi, missatge, ...} i NO llancen
+--   excepcions per errors de negoci (així es persisteixen els intents de PIN).
+-- RPC f_*: llancen excepció P0001 amb missatge en català.
+-- =====================================================================
+
+-- ---------------------------------------------------------------------
+-- 0. Extensions i esquemes
+-- ---------------------------------------------------------------------
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
+create extension if not exists unaccent with schema extensions;
+create schema if not exists interna;
+
+-- ---------------------------------------------------------------------
+-- 1. Funcions bàsiques (necessàries abans de les taules)
+-- ---------------------------------------------------------------------
+-- Hora del servidor. Única font de "ara" (les proves la redefineixen dins d'una transacció).
+create or replace function interna.ara() returns timestamptz
+language sql stable as $$ select now() $$;
+
+-- Dia natural a Europe/Madrid (el dia del centre; mai UTC).
+create or replace function interna.dia_madrid(p_t timestamptz) returns date
+language sql immutable as $$ select (timezone('Europe/Madrid', p_t))::date $$;
+
+create or replace function interna.minuts_entre(p_a time, p_b time) returns int
+language sql immutable as $$ select floor(extract(epoch from (p_b - p_a)) / 60)::int $$;
+
+create or replace function interna.normalitza(p_t text) returns text
+language sql stable set search_path = extensions, pg_temp
+as $$ select lower(unaccent(regexp_replace(btrim(coalesce(p_t, '')), '\s+', ' ', 'g'))) $$;
+
+-- Enter aleatori criptogràfic 0..n-1
+create or replace function interna.aleatori(p_n int) returns int
+language sql volatile set search_path = extensions, pg_temp as $$
+  select (((get_byte(b,0)::bigint << 24) | (get_byte(b,1)::bigint << 16)
+         | (get_byte(b,2)::bigint << 8) | get_byte(b,3)::bigint) % p_n)::int
+  from (select gen_random_bytes(4) as b) t
+$$;
+
+create or replace function interna.nou_pin() returns text
+language plpgsql volatile set search_path = public, interna, extensions, pg_temp as $$
+declare v text;
+begin
+  loop
+    v := lpad(interna.aleatori(10000)::text, 4, '0');
+    exit when v !~ '^(\d)\1{3}$' and v not in ('1234','4321','0123','3210','2345','5432','0000');
+  end loop;
+  return v;
+end $$;
+
+create or replace function interna.err(p_codi text, p_msg text) returns jsonb
+language sql immutable as $$ select jsonb_build_object('ok', false, 'codi', p_codi, 'missatge', p_msg) $$;
+
+-- ---------------------------------------------------------------------
+-- 2. Taules
+-- ---------------------------------------------------------------------
+-- 2.1 Configuració (una sola fila)
+create table if not exists public.config (
+  id smallint primary key default 1 check (id = 1),
+  nom_centre text not null default 'Cargo Prat SAS',
+  any_academic text not null default '2026/2027',
+  token_porta text not null default encode(extensions.gen_random_bytes(18), 'hex'),
+  token_pc text not null default encode(extensions.gen_random_bytes(18), 'hex'),
+  codi_dia_actiu boolean not null default false,
+  mode_xarxa text not null default 'marcar' check (mode_xarxa in ('marcar','bloquejar')),
+  xarxes_centre cidr[] not null default '{}',
+  antirebot_segons int not null default 30 check (antirebot_segons between 0 and 600),
+  dispositius_max int not null default 2 check (dispositius_max between 1 and 5),
+  formador_pot_desvincular boolean not null default false,
+  pin_intents_max int not null default 5 check (pin_intents_max between 3 and 20),
+  pin_bloqueig_minuts int not null default 15 check (pin_bloqueig_minuts between 1 and 1440),
+  avis_max_caracters int not null default 120 check (avis_max_caracters between 20 and 120),
+  nota_max_caracters int not null default 200 check (nota_max_caracters between 20 and 300),
+  avis_dies_enrere int not null default 7 check (avis_dies_enrere between 0 and 60),
+  avis_dies_endavant int not null default 30 check (avis_dies_endavant between 0 and 120),
+  avis_max_dia int not null default 5 check (avis_max_dia between 1 and 20),
+  hores_dia_per_defecte numeric(4,2) not null default 6 check (hores_dia_per_defecte between 1 and 12),
+  domini_formadors text[] not null default '{elprat.cat}',
+  retencio_mesos int not null default 48 check (retencio_mesos between 6 and 120),
+  purga_activa boolean not null default false,
+  actualitzat_el timestamptz not null default now()
+);
+insert into public.config (id) values (1) on conflict (id) do nothing;
+
+-- 2.2 Formadors (accés per Supabase Auth; llista tancada)
+create table if not exists public.formadors (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid unique references auth.users(id) on delete set null,
+  email text not null unique check (email = lower(email) and email like '%@%'),
+  nom text not null,
+  rol text not null default 'formador' check (rol in ('admin','formador')),
+  actiu boolean not null default true,
+  creat_el timestamptz not null default now(),
+  darrer_acces timestamptz
+);
+-- Primer admin (sembrat per SQL)
+insert into public.formadors (email, nom, rol)
+values ('o.vega.gonzalez@elprat.cat', 'Oliver', 'admin')
+on conflict (email) do nothing;
+
+-- 2.3 Cursos i calendari
+create table if not exists public.cursos (
+  id uuid primary key default gen_random_uuid(),
+  nom text not null unique,
+  any_academic text not null,
+  hora_inici time not null default '08:00',
+  hora_fi time not null default '14:00',
+  actiu boolean not null default true,
+  creat_el timestamptz not null default now(),
+  check (hora_fi > hora_inici)
+);
+
+create table if not exists public.periodes (
+  id uuid primary key default gen_random_uuid(),
+  curs_id uuid not null references public.cursos(id) on delete cascade,
+  nom text not null,
+  data_inici date not null,
+  data_fi date not null,
+  dies_setmana smallint[] not null default '{1,2,3,4,5}',
+  hora_inici time,
+  hora_fi time,
+  check (data_fi >= data_inici),
+  check (cardinality(dies_setmana) > 0 and dies_setmana <@ array[1,2,3,4,5,6,7]::smallint[]),
+  check ((hora_inici is null) = (hora_fi is null) and (hora_fi is null or hora_fi > hora_inici))
+);
+create index if not exists periodes_curs on public.periodes (curs_id, data_inici);
+
+create table if not exists public.festius (
+  curs_id uuid not null references public.cursos(id) on delete cascade,
+  data date not null,
+  nom text not null,
+  tipus text not null default 'festiu' check (tipus in ('festiu','no_lectiu')),
+  primary key (curs_id, data)
+);
+
+create table if not exists public.excepcions (
+  curs_id uuid not null references public.cursos(id) on delete cascade,
+  data date not null,
+  tipus text not null check (tipus in ('horari_especial','lectiu_extra')),
+  hora_inici time,
+  hora_fi time,
+  motiu text,
+  primary key (curs_id, data),
+  check (
+    (tipus = 'horari_especial' and hora_inici is not null and hora_fi is not null and hora_fi > hora_inici)
+    or (tipus = 'lectiu_extra' and hora_inici is null and hora_fi is null)
+  )
+);
+
+-- 2.4 Alumnes, PIN (separat: cap rol de l'API el pot llegir) i dispositius
+create table if not exists public.alumnes (
+  id uuid primary key default gen_random_uuid(),
+  curs_id uuid not null references public.cursos(id),
+  nom text not null check (char_length(btrim(nom)) between 2 and 120),
+  alias_login text not null,
+  estat text not null default 'actiu' check (estat in ('actiu','baixa')),
+  data_inici date,
+  data_baixa date,
+  creat_el timestamptz not null default now(),
+  check (data_baixa is null or data_inici is null or data_baixa >= data_inici)
+);
+create unique index if not exists alumnes_alias_actiu on public.alumnes (alias_login) where estat = 'actiu';
+create index if not exists alumnes_curs on public.alumnes (curs_id);
+
+create table if not exists public.alumne_pin (
+  alumne_id uuid primary key references public.alumnes(id) on delete cascade,
+  pin_hash text not null,
+  fallits int not null default 0,
+  bloquejos int not null default 0,
+  bloquejat_fins timestamptz,
+  canviat_el timestamptz not null default now()
+);
+
+create table if not exists public.dispositius (
+  id uuid primary key default gen_random_uuid(),
+  alumne_id uuid not null references public.alumnes(id) on delete cascade,
+  token_hash text not null,
+  info text,
+  estat text not null default 'actiu' check (estat in ('actiu','desvinculat')),
+  vinculat_el timestamptz not null default now(),
+  ultim_us timestamptz not null default now(),
+  desvinculat_el timestamptz,
+  desvinculat_motiu text,
+  desvinculat_per uuid references public.formadors(id)
+);
+create unique index if not exists dispositius_token_actiu on public.dispositius (token_hash) where estat = 'actiu';
+create index if not exists dispositius_alumne on public.dispositius (alumne_id);
+
+create table if not exists public.dispositiu_events (
+  id bigint generated always as identity primary key,
+  alumne_id uuid not null references public.alumnes(id) on delete cascade,
+  dispositiu_id uuid references public.dispositius(id) on delete set null,
+  event text not null check (event in ('vinculat','substituit','desvinculat')),
+  quan timestamptz not null default now(),
+  per_formador uuid references public.formadors(id),
+  detall text
+);
+create index if not exists dispositiu_events_alumne on public.dispositiu_events (alumne_id, quan desc);
+
+-- 2.5 Avisos
+create table if not exists public.avisos (
+  id uuid primary key default gen_random_uuid(),
+  alumne_id uuid not null references public.alumnes(id) on delete cascade,
+  data date not null,
+  categoria text not null check (categoria in
+    ('oblit_marcatge','absencia_justificada','retard','sortida_anticipada','gestio_oficial','altres')),
+  comentari text check (comentari is null or char_length(comentari) <= 120),
+  marca_indicada text check (marca_indicada in ('ENTRADA','SORTIDA')),
+  hora_indicada time,
+  estat text not null default 'nou' check (estat in ('nou','revisat')),
+  nota_formador text check (nota_formador is null or char_length(nota_formador) <= 300),
+  revisat_per uuid references public.formadors(id),
+  revisat_el timestamptz,
+  creat_el timestamptz not null default now()
+);
+create index if not exists avisos_alumne_data on public.avisos (alumne_id, data);
+create index if not exists avisos_estat on public.avisos (estat, creat_el desc);
+
+-- 2.6 Marcatges
+create table if not exists public.fitxatges (
+  id bigint generated always as identity primary key,
+  alumne_id uuid not null references public.alumnes(id),
+  tipus text not null check (tipus in ('ENTRADA','SORTIDA')),
+  moment timestamptz not null,
+  dia date generated always as (interna.dia_madrid(moment)) stored,
+  origen text not null check (origen in ('mobil','pc_aula','formador')),
+  a_la_xarxa boolean,                       -- null = desconegut / no aplicable. Mai s'hi guarda la IP.
+  dispositiu_id uuid references public.dispositius(id) on delete set null,
+  creat_per uuid references public.formadors(id),
+  motiu text,
+  avis_id uuid references public.avisos(id) on delete set null,
+  anulat boolean not null default false,
+  anulat_el timestamptz,
+  anulat_per uuid references public.formadors(id),
+  anulat_motiu text,
+  modificat_el timestamptz,
+  modificat_per uuid references public.formadors(id),
+  creat_el timestamptz not null default now(),
+  check ((origen = 'formador') = (creat_per is not null)),
+  check (origen <> 'formador' or motiu is not null)
+);
+create index if not exists fitxatges_alumne_dia on public.fitxatges (alumne_id, dia, moment);
+create index if not exists fitxatges_dia on public.fitxatges (dia);
+
+-- 2.7 Codi del dia i auditoria
+create table if not exists public.codi_dia (
+  data date primary key,
+  codi text not null
+);
+
+create table if not exists public.auditoria (
+  id bigint generated always as identity primary key,
+  quan timestamptz not null default now(),
+  usuari_id uuid,
+  usuari_email text,
+  accio text not null,
+  taula text not null,
+  fila_id text,
+  abans jsonb,
+  despres jsonb
+);
+create index if not exists auditoria_quan on public.auditoria (quan desc);
+create index if not exists auditoria_taula on public.auditoria (taula, quan desc);
+
+-- ---------------------------------------------------------------------
+-- 3. Ajudes internes (esquema "interna")
+-- ---------------------------------------------------------------------
+create or replace function interna.es_formador() returns boolean
+language sql stable security definer set search_path = public, pg_temp as $$
+  select exists (select 1 from public.formadors f where f.user_id = auth.uid() and f.actiu)
+$$;
+
+create or replace function interna.es_admin() returns boolean
+language sql stable security definer set search_path = public, pg_temp as $$
+  select exists (select 1 from public.formadors f where f.user_id = auth.uid() and f.actiu and f.rol = 'admin')
+$$;
+
+create or replace function interna.exigeix_formador() returns uuid
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare v uuid;
+begin
+  select f.id into v from public.formadors f where f.user_id = auth.uid() and f.actiu;
+  if v is null then raise exception 'No autoritzat.' using errcode = '42501'; end if;
+  return v;
+end $$;
+
+create or replace function interna.exigeix_admin() returns uuid
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare v uuid;
+begin
+  select f.id into v from public.formadors f where f.user_id = auth.uid() and f.actiu and f.rol = 'admin';
+  if v is null then raise exception 'Cal ser administrador.' using errcode = '42501'; end if;
+  return v;
+end $$;
+
+-- IP del client segons les capçaleres de PostgREST. NO es guarda enlloc.
+create or replace function interna.ip_client() returns inet
+language plpgsql stable set search_path = public, pg_temp as $$
+declare h jsonb; v text;
+begin
+  begin
+    h := nullif(current_setting('request.headers', true), '')::jsonb;
+  exception when others then
+    return null;
+  end;
+  if h is null then return null; end if;
+  v := coalesce(nullif(h->>'cf-connecting-ip', ''),
+                nullif(btrim(split_part(coalesce(h->>'x-forwarded-for', ''), ',', 1)), ''));
+  if v is null then return null; end if;
+  begin
+    return v::inet;
+  exception when others then
+    return null;
+  end;
+end $$;
+
+-- true / false / null (desconegut o sense xarxes configurades)
+create or replace function interna.a_xarxa() returns boolean
+language plpgsql stable security definer set search_path = public, interna, pg_temp as $$
+declare v_ip inet; v_x cidr[];
+begin
+  v_ip := interna.ip_client();
+  select c.xarxes_centre into v_x from public.config c where c.id = 1;
+  if v_ip is null or coalesce(cardinality(v_x), 0) = 0 then return null; end if;
+  return exists (select 1 from unnest(v_x) n where v_ip <<= n);
+end $$;
+
+create or replace function interna.codi_dia_avui() returns text
+language plpgsql volatile security definer set search_path = public, interna, extensions, pg_temp as $$
+declare v date := interna.dia_madrid(interna.ara()); c text;
+begin
+  insert into public.codi_dia (data, codi) values (v, lpad(interna.aleatori(10000)::text, 4, '0'))
+  on conflict (data) do nothing;
+  select cd.codi into c from public.codi_dia cd where cd.data = v;
+  return c;
+end $$;
+
+-- 3.1 Auditoria genèrica: registra només accions fetes per un usuari autenticat (formador)
+create or replace function interna.audita() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_uid uuid := auth.uid(); v_old jsonb; v_new jsonb; v_j jsonb; v_id text; v_email text;
+begin
+  if v_uid is null then return null; end if;
+  if tg_op <> 'INSERT' then v_old := to_jsonb(old) - 'token_porta' - 'token_pc'; end if;
+  if tg_op <> 'DELETE' then v_new := to_jsonb(new) - 'token_porta' - 'token_pc'; end if;
+  v_j := coalesce(v_new, v_old);
+  v_id := coalesce(v_j->>'id', (v_j->>'curs_id') || ':' || (v_j->>'data'), v_j->>'alumne_id');
+  select f.email into v_email from public.formadors f where f.user_id = v_uid;
+  insert into public.auditoria (usuari_id, usuari_email, accio, taula, fila_id, abans, despres)
+  values (v_uid, v_email, tg_op, tg_table_name, v_id, v_old, v_new);
+  return null;
+end $$;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['cursos','periodes','festius','excepcions','alumnes','formadors','config','fitxatges','avisos']
+  loop
+    execute format('drop trigger if exists audita_%1$s on public.%1$s', t);
+    execute format('create trigger audita_%1$s after insert or update or delete on public.%1$s
+                    for each row execute function interna.audita()', t);
+  end loop;
+end $$;
+
+-- 3.2 Validacions de calendari
+create or replace function interna.periodes_valida() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if exists (
+    select 1 from public.periodes p
+    where p.curs_id = new.curs_id and p.id <> new.id
+      and daterange(p.data_inici, p.data_fi, '[]') && daterange(new.data_inici, new.data_fi, '[]')
+      and p.dies_setmana && new.dies_setmana
+  ) then
+    raise exception 'El període se solapa amb un altre període del mateix curs.' using errcode = 'P0001';
+  end if;
+  return new;
+end $$;
+drop trigger if exists periodes_valida on public.periodes;
+create trigger periodes_valida before insert or update on public.periodes
+for each row execute function interna.periodes_valida();
+
+create or replace function interna.festius_valida() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if exists (select 1 from public.excepcions e where e.curs_id = new.curs_id and e.data = new.data) then
+    raise exception 'El % ja és una excepció d''horari: elimina-la abans de marcar-lo com a festiu.', new.data
+      using errcode = 'P0001';
+  end if;
+  return new;
+end $$;
+drop trigger if exists festius_valida on public.festius;
+create trigger festius_valida before insert or update on public.festius
+for each row execute function interna.festius_valida();
+
+create or replace function interna.excepcions_valida() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if exists (select 1 from public.festius f where f.curs_id = new.curs_id and f.data = new.data) then
+    raise exception 'El % ja és un festiu/no lectiu: elimina''l abans de crear-hi una excepció.', new.data
+      using errcode = 'P0001';
+  end if;
+  return new;
+end $$;
+drop trigger if exists excepcions_valida on public.excepcions;
+create trigger excepcions_valida before insert or update on public.excepcions
+for each row execute function interna.excepcions_valida();
+
+-- 3.3 Auth: llista tancada de formadors
+create or replace function interna.auth_bloqueja_alta() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if not exists (select 1 from public.formadors f where f.email = lower(new.email) and f.actiu) then
+    raise exception 'Correu no autoritzat.' using errcode = 'P0001';
+  end if;
+  return new;
+end $$;
+drop trigger if exists auth_bloqueja_alta on auth.users;
+create trigger auth_bloqueja_alta before insert on auth.users
+for each row execute function interna.auth_bloqueja_alta();
+
+create or replace function interna.auth_enllaca() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  update public.formadors set user_id = new.id where email = lower(new.email) and user_id is null;
+  return new;
+end $$;
+drop trigger if exists auth_enllaca on auth.users;
+create trigger auth_enllaca after insert on auth.users
+for each row execute function interna.auth_enllaca();
+
+-- Enllaç retroactiu: usuaris d'Auth creats ABANS dels disparadors (p. ex. l'admin ja existent).
+-- Idempotent; només enllaça formadors encara sense user_id.
+update public.formadors f
+   set user_id = u.id
+  from auth.users u
+ where lower(u.email) = f.email and f.user_id is null;
+
+-- ---------------------------------------------------------------------
+-- 4. Calendari i càlcul d'hores (nucli; vegeu 01.Regles.md blocs B i C)
+-- ---------------------------------------------------------------------
+-- Prioritat: festiu/no lectiu > excepció > període > fora de període.
+create or replace function interna.calendari_dia(p_curs uuid, p_data date)
+returns table (lectiu boolean, tipus text, motiu text, hora_inici time, hora_fi time, minuts_esperats int)
+language plpgsql stable security definer set search_path = public, interna, pg_temp as $$
+#variable_conflict use_column
+declare c record; f record; e record; p record; v_dow int := extract(isodow from p_data)::int;
+begin
+  select * into c from public.cursos cu where cu.id = p_curs;
+  if not found then
+    return query select false, 'sense_calendari'::text, 'Curs inexistent'::text, null::time, null::time, 0;
+    return;
+  end if;
+  select * into f from public.festius fe where fe.curs_id = p_curs and fe.data = p_data;
+  if found then
+    return query select false, f.tipus::text, f.nom::text, null::time, null::time, 0;
+    return;
+  end if;
+  select * into e from public.excepcions ex where ex.curs_id = p_curs and ex.data = p_data;
+  if found then
+    if e.tipus = 'horari_especial' then
+      return query select true, 'horari_especial'::text, coalesce(e.motiu, 'Horari especial')::text,
+        e.hora_inici, e.hora_fi, interna.minuts_entre(e.hora_inici, e.hora_fi);
+    else
+      return query select true, 'lectiu_extra'::text, 'Dia lectiu extra'::text,
+        c.hora_inici, c.hora_fi, interna.minuts_entre(c.hora_inici, c.hora_fi);
+    end if;
+    return;
+  end if;
+  select * into p from public.periodes pe
+   where pe.curs_id = p_curs and p_data between pe.data_inici and pe.data_fi and v_dow = any (pe.dies_setmana)
+   order by pe.data_inici limit 1;
+  if found then
+    return query select true, 'lectiu'::text, p.nom::text,
+      coalesce(p.hora_inici, c.hora_inici), coalesce(p.hora_fi, c.hora_fi),
+      interna.minuts_entre(coalesce(p.hora_inici, c.hora_inici), coalesce(p.hora_fi, c.hora_fi));
+    return;
+  end if;
+  if not exists (select 1 from public.periodes pe where pe.curs_id = p_curs) then
+    return query select false, 'sense_calendari'::text, 'Curs sense calendari'::text, null::time, null::time, 0;
+  elsif v_dow >= 6 then
+    return query select false, 'cap_de_setmana'::text, 'Cap de setmana'::text, null::time, null::time, 0;
+  else
+    return query select false, 'fora_periode'::text, 'Fora de període lectiu'::text, null::time, null::time, 0;
+  end if;
+end $$;
+
+-- Resum dia a dia d'un alumne. Dia "tancat" = passat, o avui amb la jornada acabada.
+-- Ordinàries = solapament amb l'horari del dia (tope = durada de l'horari). Ampliades = la resta (no compensen).
+-- Entrada sense sortida en dia passat = "sense_sortida": 0 minuts, comptada com a assistència.
+create or replace function interna.resum_dies(p_alumne uuid, p_des date default null, p_fins date default null)
+returns table (dia date, lectiu boolean, tipus text, motiu text, hora_inici time, hora_fi time,
+               minuts_esperats int, tancat boolean, assistit boolean, sense_sortida boolean, en_curs boolean,
+               minuts_ordinaris int, minuts_ampliats int, saldo_minuts int, marques int, avisos int)
+language plpgsql stable security definer set search_path = public, interna, extensions, pg_temp as $$
+#variable_conflict use_column
+declare
+  v_curs uuid; v_data_inici date; v_data_baixa date; v_inici_curs date; v_ini date; v_fi date;
+  v_ara timestamptz := interna.ara();
+  v_avui date := interna.dia_madrid(interna.ara());
+  v_ara_min int := floor(extract(epoch from (interna.ara() at time zone 'Europe/Madrid')::time) / 60)::int;
+begin
+  select a.curs_id, a.data_inici, a.data_baixa into v_curs, v_data_inici, v_data_baixa
+    from public.alumnes a where a.id = p_alumne;
+  if v_curs is null then return; end if;
+  select min(pe.data_inici) into v_inici_curs from public.periodes pe where pe.curs_id = v_curs;
+  if v_inici_curs is null then return; end if;
+  v_ini := greatest(coalesce(p_des, v_inici_curs), coalesce(v_data_inici, v_inici_curs), v_inici_curs);
+  v_fi := least(coalesce(p_fins, v_avui), v_avui, coalesce(v_data_baixa, v_avui));
+  if v_ini > v_fi then return; end if;
+
+  return query
+  with dies as (
+    select g::date as d from generate_series(v_ini::timestamp, v_fi::timestamp, interval '1 day') g
+  ),
+  cal as (
+    select d.d, c.lectiu as c_lectiu, c.tipus as c_tipus, c.motiu as c_motiu,
+           c.hora_inici as c_ini, c.hora_fi as c_fi, c.minuts_esperats as c_min,
+           floor(extract(epoch from c.hora_inici) / 60)::int as c_ini_min,
+           floor(extract(epoch from c.hora_fi) / 60)::int as c_fi_min,
+           (d.d < v_avui or (d.d = v_avui and (not c.lectiu or v_ara_min >= floor(extract(epoch from c.hora_fi) / 60)::int))) as c_tancat
+    from dies d cross join lateral interna.calendari_dia(v_curs, d.d) c
+  ),
+  m as (
+    select f.dia as md, f.tipus as mt, f.moment as mm,
+           lead(f.tipus) over w as nt, lead(f.moment) over w as nm
+    from public.fitxatges f
+    where f.alumne_id = p_alumne and not f.anulat and f.dia between v_ini and v_fi
+    window w as (partition by f.dia order by f.moment, f.id)
+  ),
+  pairs as (
+    select m.md,
+           coalesce(m.nt = 'SORTIDA', false) as paired,
+           floor(extract(epoch from (m.mm at time zone 'Europe/Madrid')::time) / 60)::int as e_min,
+           case when m.nt = 'SORTIDA'
+                then floor(extract(epoch from (m.nm at time zone 'Europe/Madrid')::time) / 60)::int end as s_min
+    from m where m.mt = 'ENTRADA'
+  ),
+  calc as (
+    select c.d, c.c_lectiu, c.c_ini_min, c.c_fi_min, p.paired, p.e_min,
+           case when p.paired then p.s_min
+                when p.e_min is not null and c.d = v_avui and c.c_lectiu then least(v_ara_min, c.c_fi_min)
+           end as x_min
+    from cal c join pairs p on p.md = c.d
+  ),
+  pm as (
+    select k.d, k.paired, k.e_min,
+           case when k.x_min is null then 0 else greatest(0, k.x_min - k.e_min) end as tot,
+           case when k.x_min is null or not k.c_lectiu then 0
+                else greatest(0, least(k.x_min, k.c_fi_min) - greatest(k.e_min, k.c_ini_min)) end as ord
+    from calc k
+  ),
+  s as (
+    select pm.d as sd, sum(pm.ord)::int as s_ord, sum(pm.tot - pm.ord)::int as s_amp,
+           bool_or(not pm.paired and pm.d < v_avui) as s_sense,
+           bool_or(not pm.paired and pm.d = v_avui) as s_curs
+    from pm group by pm.d
+  ),
+  mk as (
+    select f.dia as kd, count(*)::int as kn from public.fitxatges f
+    where f.alumne_id = p_alumne and not f.anulat and f.dia between v_ini and v_fi group by f.dia
+  ),
+  av as (
+    select a.data as ad, count(*)::int as an from public.avisos a
+    where a.alumne_id = p_alumne and a.data between v_ini and v_fi group by a.data
+  )
+  select c.d, c.c_lectiu, c.c_tipus, c.c_motiu, c.c_ini, c.c_fi,
+         coalesce(c.c_min, 0),
+         c.c_tancat,
+         (c.c_lectiu and s.sd is not null),
+         coalesce(s.s_sense, false),
+         coalesce(s.s_curs, false),
+         coalesce(s.s_ord, 0),
+         coalesce(s.s_amp, 0),
+         case when c.c_lectiu and c.c_tancat then coalesce(s.s_ord, 0) - coalesce(c.c_min, 0) end,
+         coalesce(mk.kn, 0),
+         coalesce(av.an, 0)
+  from cal c
+  left join s on s.sd = c.d
+  left join mk on mk.kd = c.d
+  left join av on av.ad = c.d
+  order by c.d;
+end $$;
+
+create or replace function interna.resum_totals(p_alumne uuid, p_des date default null, p_fins date default null)
+returns jsonb
+language sql stable security definer set search_path = public, interna, extensions, pg_temp as $$
+  with r as (select * from interna.resum_dies(p_alumne, p_des, p_fins) x where x.tancat)
+  select jsonb_build_object(
+    'dies_lectius',       count(*) filter (where lectiu),
+    'dies_assistits',     count(*) filter (where lectiu and assistit),
+    'faltes',             count(*) filter (where lectiu and not assistit),
+    'faltes_avisades',    count(*) filter (where lectiu and not assistit and avisos > 0),
+    'faltes_sense_avis',  count(*) filter (where lectiu and not assistit and avisos = 0),
+    'dies_sense_sortida', count(*) filter (where sense_sortida),
+    'minuts_esperats',    coalesce(sum(minuts_esperats) filter (where lectiu), 0),
+    'minuts_ordinaris',   coalesce(sum(minuts_ordinaris), 0),
+    'saldo_minuts',       coalesce(sum(saldo_minuts), 0),
+    'minuts_ampliats',    coalesce(sum(minuts_ampliats), 0),
+    'pct_assistencia',    case when count(*) filter (where lectiu) = 0 then 100
+                               else least(100, round(100.0 * count(*) filter (where lectiu and assistit)
+                                                     / count(*) filter (where lectiu)))::int end
+  ) from r
+$$;
+
+create or replace function interna.dies_json(p_alumne uuid, p_des date, p_fins date)
+returns jsonb
+language sql stable security definer set search_path = public, interna, extensions, pg_temp as $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'dia', r.dia, 'lectiu', r.lectiu, 'tipus', r.tipus, 'motiu', r.motiu,
+    'hora_inici', to_char(r.hora_inici, 'HH24:MI'), 'hora_fi', to_char(r.hora_fi, 'HH24:MI'),
+    'minuts_esperats', r.minuts_esperats, 'tancat', r.tancat, 'assistit', r.assistit,
+    'sense_sortida', r.sense_sortida, 'en_curs', r.en_curs,
+    'minuts_ordinaris', r.minuts_ordinaris, 'minuts_ampliats', r.minuts_ampliats,
+    'saldo_minuts', r.saldo_minuts, 'avisos', r.avisos,
+    'marques', (select coalesce(jsonb_agg(jsonb_build_object(
+                   'id', f.id, 'tipus', f.tipus,
+                   'hora', to_char(f.moment at time zone 'Europe/Madrid', 'HH24:MI'),
+                   'origen', f.origen) order by f.moment, f.id), '[]'::jsonb)
+                from public.fitxatges f
+                where f.alumne_id = p_alumne and f.dia = r.dia and not f.anulat)
+  ) order by r.dia desc), '[]'::jsonb)
+  from interna.resum_dies(p_alumne, p_des, p_fins) r
+$$;
+
+-- Dies passats amb entrada sense sortida posterior (alumne -> avís visual; formador -> llista a corregir)
+create or replace function interna.sense_sortida_dies(p_alumne uuid, p_dies_enrere int default 60)
+returns jsonb
+language sql stable security definer set search_path = public, interna, pg_temp as $$
+  select coalesce(jsonb_agg(q.d order by q.d desc), '[]'::jsonb)
+  from (
+    select distinct f.dia as d from public.fitxatges f
+    where f.alumne_id = p_alumne and not f.anulat and f.tipus = 'ENTRADA'
+      and f.dia < interna.dia_madrid(interna.ara())
+      and f.dia >= interna.dia_madrid(interna.ara()) - p_dies_enrere
+      and not exists (select 1 from public.fitxatges s
+                      where s.alumne_id = f.alumne_id and s.dia = f.dia and not s.anulat
+                        and s.tipus = 'SORTIDA' and s.moment > f.moment)
+  ) q
+$$;
+
+-- ---------------------------------------------------------------------
+-- 5. Autenticació de l'alumne (interna) i PIN amb bloqueig
+-- ---------------------------------------------------------------------
+create or replace function interna.verifica_pin(p_alias text, p_pin text) returns jsonb
+language plpgsql volatile security definer set search_path = public, interna, extensions, pg_temp as $$
+declare
+  a record; v_cfg public.config%rowtype; v_ara timestamptz := interna.ara();
+  v_generic jsonb := interna.err('CREDENCIALS', 'Nom o PIN incorrectes.');
+  v_min numeric;
+begin
+  select * into v_cfg from public.config c where c.id = 1;
+  select al.id as id, ap.pin_hash, ap.fallits, ap.bloquejos, ap.bloquejat_fins into a
+    from public.alumnes al join public.alumne_pin ap on ap.alumne_id = al.id
+   where al.alias_login = interna.normalitza(p_alias) and al.estat = 'actiu';
+  if not found then
+    perform crypt(coalesce(p_pin, ''), gen_salt('bf', 8));   -- igualar temps de resposta
+    return v_generic;
+  end if;
+  if a.bloquejat_fins is not null and a.bloquejat_fins > v_ara then
+    return interna.err('BLOQUEJAT', 'Massa intents fallits. Torna-ho a provar d''aquí a uns minuts o demana ajuda al formador.');
+  end if;
+  if p_pin is not null and a.pin_hash = crypt(p_pin, a.pin_hash) then
+    if a.fallits > 0 or a.bloquejos > 0 or a.bloquejat_fins is not null then
+      update public.alumne_pin set fallits = 0, bloquejos = 0, bloquejat_fins = null where alumne_id = a.id;
+    end if;
+    return jsonb_build_object('ok', true, 'alumne', a.id);
+  end if;
+  if a.fallits + 1 >= v_cfg.pin_intents_max then
+    v_min := least(1440, v_cfg.pin_bloqueig_minuts * power(2, least(a.bloquejos, 10)));
+    update public.alumne_pin
+       set fallits = 0, bloquejos = bloquejos + 1,
+           bloquejat_fins = v_ara + (v_min * interval '1 minute')
+     where alumne_id = a.id;
+  else
+    update public.alumne_pin set fallits = fallits + 1 where alumne_id = a.id;
+  end if;
+  return v_generic;
+end $$;
+
+-- p_auth = {"canal":"mobil","token":"<token porta>","dispositiu":"<token navegador>"}
+--       o  {"canal":"pc","token":"<token pc>","alias":"<nom>","pin":"<pin>"}
+-- Retorna {"ok":true,"alumne":uuid,"dispositiu":uuid|null,"canal":..} o {"ok":false,"codi","missatge"}
+create or replace function interna.auth_alumne(p_auth jsonb) returns jsonb
+language plpgsql volatile security definer set search_path = public, interna, extensions, pg_temp as $$
+declare
+  v_cfg public.config%rowtype; v_canal text := coalesce(p_auth->>'canal', ''); v_hash text;
+  v_d record; v_r jsonb; v_ara timestamptz := interna.ara();
+begin
+  select * into v_cfg from public.config c where c.id = 1;
+  if v_canal = 'mobil' then
+    if coalesce(p_auth->>'token', '') <> v_cfg.token_porta then
+      return interna.err('QR_CADUCAT', 'El QR ja no és vàlid. Escaneja el QR actual de l''aula.');
+    end if;
+    if char_length(coalesce(p_auth->>'dispositiu', '')) < 32 then
+      return interna.err('NO_VINCULAT', 'Aquest dispositiu no està vinculat. Cal vincular-lo amb el PIN.');
+    end if;
+    v_hash := encode(digest(p_auth->>'dispositiu', 'sha256'), 'hex');
+    select d.id as id, d.alumne_id as alumne_id into v_d
+      from public.dispositius d join public.alumnes a on a.id = d.alumne_id
+     where d.token_hash = v_hash and d.estat = 'actiu' and a.estat = 'actiu';
+    if not found then
+      return interna.err('NO_VINCULAT', 'Aquest dispositiu no està vinculat. Cal vincular-lo amb el PIN.');
+    end if;
+    update public.dispositius set ultim_us = v_ara where id = v_d.id and ultim_us < v_ara - interval '10 minutes';
+    return jsonb_build_object('ok', true, 'alumne', v_d.alumne_id, 'dispositiu', v_d.id, 'canal', 'mobil');
+  elsif v_canal = 'pc' then
+    if coalesce(p_auth->>'token', '') <> v_cfg.token_pc then
+      return interna.err('QR_CADUCAT', 'L''enllaç del PC ja no és vàlid. Demana l''enllaç actual al formador.');
+    end if;
+    v_r := interna.verifica_pin(p_auth->>'alias', p_auth->>'pin');
+    if not (v_r->>'ok')::boolean then return v_r; end if;
+    return jsonb_build_object('ok', true, 'alumne', v_r->>'alumne', 'dispositiu', null, 'canal', 'pc');
+  end if;
+  return interna.err('AUTH', 'Sessió no vàlida.');
+end $$;
+
+-- ---------------------------------------------------------------------
+-- 6. API de l'alumne (rol anon). Mai llança errors de negoci.
+-- ---------------------------------------------------------------------
+create or replace function public.config_publica() returns jsonb
+language sql stable security definer set search_path = public, pg_temp as $$
+  select jsonb_build_object('nom_centre', c.nom_centre, 'any_academic', c.any_academic,
+                            'codi_dia_actiu', c.codi_dia_actiu,
+                            'avis_max_caracters', c.avis_max_caracters,
+                            'avis_dies_enrere', c.avis_dies_enrere,
+                            'avis_dies_endavant', c.avis_dies_endavant)
+  from public.config c where c.id = 1
+$$;
+
+create or replace function public.alumne_vincular(p_porta text, p_alias text, p_pin text, p_dispositiu text, p_info text default null)
+returns jsonb
+language plpgsql volatile security definer set search_path = public, interna, extensions, pg_temp as $$
+declare
+  v_cfg public.config%rowtype; v_r jsonb; v_al uuid; v_hash text; v_ara timestamptz := interna.ara();
+  v_existent record; v_n int; v_antic record; v_id uuid; v_nom text; v_curs text;
+begin
+  select * into v_cfg from public.config c where c.id = 1;
+  if coalesce(p_porta, '') <> v_cfg.token_porta then
+    return interna.err('QR_CADUCAT', 'El QR ja no és vàlid. Escaneja el QR actual de l''aula.');
+  end if;
+  if char_length(coalesce(p_dispositiu, '')) < 32 then
+    return interna.err('DISPOSITIU', 'No s''ha pogut identificar el navegador.');
+  end if;
+  v_r := interna.verifica_pin(p_alias, p_pin);
+  if not (v_r->>'ok')::boolean then return v_r; end if;
+  v_al := (v_r->>'alumne')::uuid;
+  perform pg_advisory_xact_lock(hashtextextended(v_al::text, 0));
+  v_hash := encode(digest(p_dispositiu, 'sha256'), 'hex');
+
+  select d.id as id, d.alumne_id as alumne_id into v_existent
+    from public.dispositius d where d.token_hash = v_hash and d.estat = 'actiu';
+  if found then
+    if v_existent.alumne_id <> v_al then
+      return interna.err('DISPOSITIU_EN_US', 'Aquest navegador ja està vinculat a un altre alumne. Demana al formador que el desvinculi.');
+    end if;
+    update public.dispositius set ultim_us = v_ara, info = left(coalesce(p_info, info), 120) where id = v_existent.id;
+    v_id := v_existent.id;
+  else
+    select count(*) into v_n from public.dispositius d where d.alumne_id = v_al and d.estat = 'actiu';
+    while v_n >= v_cfg.dispositius_max loop
+      select d.id as id into v_antic from public.dispositius d
+       where d.alumne_id = v_al and d.estat = 'actiu' order by d.ultim_us asc, d.vinculat_el asc limit 1;
+      update public.dispositius set estat = 'desvinculat', desvinculat_el = v_ara,
+             desvinculat_motiu = 'Substituït en vincular un dispositiu nou'
+       where id = v_antic.id;
+      insert into public.dispositiu_events (alumne_id, dispositiu_id, event, quan, detall)
+      values (v_al, v_antic.id, 'substituit', v_ara, 'Substituït automàticament pel dispositiu més recent');
+      v_n := v_n - 1;
+    end loop;
+    insert into public.dispositius (alumne_id, token_hash, info, vinculat_el, ultim_us)
+    values (v_al, v_hash, left(p_info, 120), v_ara, v_ara) returning id into v_id;
+    insert into public.dispositiu_events (alumne_id, dispositiu_id, event, quan, detall)
+    values (v_al, v_id, 'vinculat', v_ara, left(p_info, 120));
+  end if;
+  select a.nom, c.nom into v_nom, v_curs from public.alumnes a join public.cursos c on c.id = a.curs_id where a.id = v_al;
+  return jsonb_build_object('ok', true, 'nom', v_nom, 'curs', v_curs);
+end $$;
+
+create or replace function public.alumne_estat(p_auth jsonb) returns jsonb
+language plpgsql volatile security definer set search_path = public, interna, extensions, pg_temp as $$
+declare
+  v_a jsonb; v_al public.alumnes%rowtype; v_cfg public.config%rowtype;
+  v_ara timestamptz := interna.ara(); v_dia date := interna.dia_madrid(interna.ara());
+  v_cal record; v_marques jsonb; v_ult text; v_curs text;
+begin
+  v_a := interna.auth_alumne(p_auth);
+  if not (v_a->>'ok')::boolean then return v_a; end if;
+  select * into v_al from public.alumnes a where a.id = (v_a->>'alumne')::uuid;
+  select * into v_cfg from public.config c where c.id = 1;
+  select cu.nom into v_curs from public.cursos cu where cu.id = v_al.curs_id;
+  select * into v_cal from interna.calendari_dia(v_al.curs_id, v_dia);
+  select coalesce(jsonb_agg(jsonb_build_object('tipus', f.tipus,
+                   'hora', to_char(f.moment at time zone 'Europe/Madrid', 'HH24:MI')) order by f.moment, f.id), '[]'::jsonb),
+         (array_agg(f.tipus order by f.moment desc, f.id desc))[1]
+    into v_marques, v_ult
+    from public.fitxatges f where f.alumne_id = v_al.id and f.dia = v_dia and not f.anulat;
+  return jsonb_build_object(
+    'ok', true, 'canal', v_a->>'canal',
+    'alumne', jsonb_build_object('nom', v_al.nom, 'curs', v_curs),
+    'avui', jsonb_build_object('dia', v_dia, 'lectiu', v_cal.lectiu, 'tipus', v_cal.tipus, 'motiu', v_cal.motiu,
+                               'hora_inici', to_char(v_cal.hora_inici, 'HH24:MI'), 'hora_fi', to_char(v_cal.hora_fi, 'HH24:MI')),
+    'marques_avui', v_marques,
+    'dins', coalesce(v_ult = 'ENTRADA', false),
+    'accio_seguent', case when coalesce(v_ult = 'ENTRADA', false) then 'SORTIDA' else 'ENTRADA' end,
+    'sense_sortida_dies', interna.sense_sortida_dies(v_al.id, 60),
+    'codi_dia_requerit', v_cfg.codi_dia_actiu,
+    'mode_xarxa', v_cfg.mode_xarxa,
+    'a_la_xarxa', interna.a_xarxa(),
+    'hora_servidor', to_char(v_ara at time zone 'Europe/Madrid', 'HH24:MI:SS')
+  );
+end $$;
+
+create or replace function public.alumne_fitxar(p_auth jsonb, p_tipus text, p_codi_dia text default null)
+returns jsonb
+language plpgsql volatile security definer set search_path = public, interna, extensions, pg_temp as $$
+declare
+  v_a jsonb; v_al uuid; v_curs uuid; v_cfg public.config%rowtype;
+  v_ara timestamptz := interna.ara(); v_dia date := interna.dia_madrid(interna.ara());
+  v_hora time := (interna.ara() at time zone 'Europe/Madrid')::time;
+  v_cal record; v_ult record; v_xarxa boolean; v_disp uuid; v_id bigint; v_origen text;
+begin
+  if p_tipus is null or p_tipus not in ('ENTRADA','SORTIDA') then
+    return interna.err('TIPUS', 'Tipus de marcatge no vàlid.');
+  end if;
+  v_a := interna.auth_alumne(p_auth);
+  if not (v_a->>'ok')::boolean then return v_a; end if;
+  v_al := (v_a->>'alumne')::uuid;
+  v_disp := nullif(v_a->>'dispositiu', '')::uuid;
+  v_origen := case v_a->>'canal' when 'pc' then 'pc_aula' else 'mobil' end;
+  perform pg_advisory_xact_lock(hashtextextended(v_al::text, 0));
+  select * into v_cfg from public.config c where c.id = 1;
+  select a.curs_id into v_curs from public.alumnes a where a.id = v_al;
+
+  -- A2 antirebot
+  select f.tipus, f.moment into v_ult from public.fitxatges f
+   where f.alumne_id = v_al and not f.anulat order by f.moment desc, f.id desc limit 1;
+  if found and v_ara - v_ult.moment < make_interval(secs => v_cfg.antirebot_segons) then
+    return interna.err('ANTIREBOT', 'Acabes de marcar. Espera uns segons abans de tornar-ho a fer.');
+  end if;
+
+  -- A3 dia lectiu
+  select * into v_cal from interna.calendari_dia(v_curs, v_dia);
+  if not v_cal.lectiu then
+    return interna.err('NO_LECTIU', 'Avui no és dia lectiu (' || v_cal.motiu || ').');
+  end if;
+
+  -- Presència a la xarxa del centre
+  v_xarxa := interna.a_xarxa();
+  if v_cfg.mode_xarxa = 'bloquejar' and coalesce(v_xarxa, false) = false then
+    return interna.err('FORA_XARXA', 'Només es pot marcar des de la xarxa del centre.');
+  end if;
+
+  -- Codi del dia (opcional)
+  if v_cfg.codi_dia_actiu and coalesce(btrim(p_codi_dia), '') <> interna.codi_dia_avui() then
+    return interna.err('CODI_DIA', 'El codi del dia no és correcte.');
+  end if;
+
+  -- A4 entrada després de la jornada
+  if p_tipus = 'ENTRADA' and v_hora > v_cal.hora_fi then
+    return interna.err('ENTRADA_TARD', 'La jornada d''avui ja ha acabat. Si hi vas assistir, envia un avís indicant l''hora real.');
+  end if;
+
+  -- A5/A6 seqüència dins del dia
+  select f.tipus into v_ult from public.fitxatges f
+   where f.alumne_id = v_al and f.dia = v_dia and not f.anulat order by f.moment desc, f.id desc limit 1;
+  if p_tipus = 'SORTIDA' and (not found or v_ult.tipus <> 'ENTRADA') then
+    return interna.err('SENSE_ENTRADA', 'No consta cap entrada activa avui. Marca primer l''entrada.');
+  end if;
+  if p_tipus = 'ENTRADA' and found and v_ult.tipus = 'ENTRADA' then
+    return interna.err('JA_DINS', 'Ja has marcat l''entrada. Marca la sortida abans de tornar a entrar.');
+  end if;
+
+  insert into public.fitxatges (alumne_id, tipus, moment, origen, a_la_xarxa, dispositiu_id)
+  values (v_al, p_tipus, v_ara, v_origen, v_xarxa, v_disp)
+  returning id into v_id;
+
+  return jsonb_build_object('ok', true, 'tipus', p_tipus,
+    'hora', to_char(v_ara at time zone 'Europe/Madrid', 'HH24:MI'),
+    'dins', p_tipus = 'ENTRADA', 'a_la_xarxa', v_xarxa);
+end $$;
+
+create or replace function public.alumne_historial(p_auth jsonb, p_des date default null, p_fins date default null)
+returns jsonb
+language plpgsql volatile security definer set search_path = public, interna, extensions, pg_temp as $$
+declare v_a jsonb; v_avui date := interna.dia_madrid(interna.ara()); v_des date; v_fins date;
+begin
+  v_a := interna.auth_alumne(p_auth);
+  if not (v_a->>'ok')::boolean then return v_a; end if;
+  v_fins := least(coalesce(p_fins, v_avui), v_avui);
+  v_des := coalesce(p_des, date_trunc('month', v_avui)::date);
+  if v_fins - v_des > 92 then
+    return interna.err('RANG', 'El rang màxim és de 3 mesos.');
+  end if;
+  return jsonb_build_object('ok', true, 'dies', interna.dies_json((v_a->>'alumne')::uuid, v_des, v_fins));
+end $$;
+
+create or replace function public.alumne_resum(p_auth jsonb) returns jsonb
+language plpgsql volatile security definer set search_path = public, interna, extensions, pg_temp as $$
+declare v_a jsonb; v_avui date := interna.dia_madrid(interna.ara()); v_al uuid;
+begin
+  v_a := interna.auth_alumne(p_auth);
+  if not (v_a->>'ok')::boolean then return v_a; end if;
+  v_al := (v_a->>'alumne')::uuid;
+  return jsonb_build_object('ok', true,
+    'curs', interna.resum_totals(v_al, null, null),
+    'mes', interna.resum_totals(v_al, date_trunc('month', v_avui)::date, null));
+end $$;
+
+create or replace function public.alumne_avis_crear(
+  p_auth jsonb, p_data date, p_categoria text, p_comentari text default null,
+  p_marca text default null, p_hora time default null)
+returns jsonb
+language plpgsql volatile security definer set search_path = public, interna, extensions, pg_temp as $$
+declare
+  v_a jsonb; v_al uuid; v_cfg public.config%rowtype; v_avui date := interna.dia_madrid(interna.ara());
+  v_com text := nullif(btrim(coalesce(p_comentari, '')), ''); v_id uuid;
+begin
+  v_a := interna.auth_alumne(p_auth);
+  if not (v_a->>'ok')::boolean then return v_a; end if;
+  v_al := (v_a->>'alumne')::uuid;
+  select * into v_cfg from public.config c where c.id = 1;
+  if p_categoria is null or p_categoria not in
+     ('oblit_marcatge','absencia_justificada','retard','sortida_anticipada','gestio_oficial','altres') then
+    return interna.err('CATEGORIA', 'Categoria no vàlida.');
+  end if;
+  if p_data is null or p_data < v_avui - v_cfg.avis_dies_enrere or p_data > v_avui + v_cfg.avis_dies_endavant then
+    return interna.err('DATA', 'La data de l''avís és fora del rang permès.');
+  end if;
+  if v_com is not null and char_length(v_com) > v_cfg.avis_max_caracters then
+    return interna.err('COMENTARI', 'El comentari pot tenir com a màxim ' || v_cfg.avis_max_caracters || ' caràcters.');
+  end if;
+  if p_marca is not null and p_marca not in ('ENTRADA','SORTIDA') then
+    return interna.err('MARCA', 'Marca indicada no vàlida.');
+  end if;
+  if (select count(*) from public.avisos a where a.alumne_id = v_al and a.creat_el >= interna.ara() - interval '1 day')
+       >= v_cfg.avis_max_dia then
+    return interna.err('LIMIT', 'Has arribat al màxim d''avisos per avui.');
+  end if;
+  insert into public.avisos (alumne_id, data, categoria, comentari, marca_indicada, hora_indicada, creat_el)
+  values (v_al, p_data, p_categoria, v_com, p_marca, p_hora, interna.ara())
+  returning id into v_id;
+  return jsonb_build_object('ok', true, 'id', v_id);
+end $$;
+
+create or replace function public.alumne_avisos(p_auth jsonb) returns jsonb
+language plpgsql volatile security definer set search_path = public, interna, extensions, pg_temp as $$
+declare v_a jsonb;
+begin
+  v_a := interna.auth_alumne(p_auth);
+  if not (v_a->>'ok')::boolean then return v_a; end if;
+  return jsonb_build_object('ok', true, 'avisos', coalesce((
+    select jsonb_agg(jsonb_build_object('id', x.id, 'data', x.data, 'categoria', x.categoria,
+             'comentari', x.comentari, 'marca_indicada', x.marca_indicada,
+             'hora_indicada', to_char(x.hora_indicada, 'HH24:MI'), 'estat', x.estat,
+             'nota_formador', x.nota_formador, 'creat_el', x.creat_el) order by x.creat_el desc)
+    from (select * from public.avisos a where a.alumne_id = (v_a->>'alumne')::uuid
+          order by a.creat_el desc limit 50) x), '[]'::jsonb));
+end $$;
+
+create or replace function public.alumne_avis_cancelar(p_auth jsonb, p_avis uuid) returns jsonb
+language plpgsql volatile security definer set search_path = public, interna, extensions, pg_temp as $$
+declare v_a jsonb; v_n int;
+begin
+  v_a := interna.auth_alumne(p_auth);
+  if not (v_a->>'ok')::boolean then return v_a; end if;
+  delete from public.avisos a where a.id = p_avis and a.alumne_id = (v_a->>'alumne')::uuid and a.estat = 'nou';
+  get diagnostics v_n = row_count;
+  if v_n = 0 then return interna.err('NO_TROBAT', 'No es pot cancel·lar aquest avís (ja revisat o inexistent).'); end if;
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- ---------------------------------------------------------------------
+-- 7. API dels formadors (rol authenticated)
+-- ---------------------------------------------------------------------
+create or replace function public.f_sessio() returns jsonb
+language plpgsql volatile security definer set search_path = public, interna, pg_temp as $$
+declare v_f public.formadors%rowtype;
+begin
+  perform interna.exigeix_formador();
+  update public.formadors set darrer_acces = interna.ara() where user_id = auth.uid() returning * into v_f;
+  return jsonb_build_object('id', v_f.id, 'nom', v_f.nom, 'email', v_f.email, 'rol', v_f.rol);
+end $$;
+
+-- 7.1 Formadors i configuració (admin)
+create or replace function public.f_formador_alta(p_email text, p_nom text, p_rol text default 'formador')
+returns uuid
+language plpgsql volatile security definer set search_path = public, interna, pg_temp as $$
+declare v_cfg public.config%rowtype; v_email text := lower(btrim(coalesce(p_email, ''))); v_id uuid;
+begin
+  perform interna.exigeix_admin();
+  select * into v_cfg from public.config c where c.id = 1;
+  if v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then
+    raise exception 'Correu no vàlid: %', v_email using errcode = 'P0001';
+  end if;
+  if not (split_part(v_email, '@', 2) = any (v_cfg.domini_formadors)) then
+    raise exception 'El correu ha de ser d''un domini autoritzat (%).', array_to_string(v_cfg.domini_formadors, ', ')
+      using errcode = 'P0001';
+  end if;
+  if p_rol not in ('admin','formador') then raise exception 'Rol no vàlid.' using errcode = 'P0001'; end if;
+  insert into public.formadors (email, nom, rol)
+  values (v_email, coalesce(nullif(btrim(p_nom), ''), split_part(v_email, '@', 1)), p_rol)
+  on conflict (email) do update set nom = excluded.nom, rol = excluded.rol, actiu = true
+  returning id into v_id;
+  return v_id;
+end $$;
+
+-- Línies "correu" o "correu;nom"
+create or replace function public.f_formadors_importar(p_text text, p_rol text default 'formador') returns jsonb
+language plpgsql volatile security definer set search_path = public, interna, pg_temp as $$
+declare v_l text; v_ok jsonb := '[]'::jsonb; v_ko jsonb := '[]'::jsonb; v_email text; v_nom text;
+begin
+  perform interna.exigeix_admin();
+  for v_l in select regexp_split_to_table(coalesce(p_text, ''), E'\r?\n') loop
+    v_l := btrim(v_l);
+    continue when v_l = '';
+    v_email := btrim(split_part(v_l, ';', 1));
+    v_nom := nullif(btrim(split_part(v_l, ';', 2)), '');
+    begin
+      perform public.f_formador_alta(v_email, v_nom, p_rol);
+      v_ok := v_ok || to_jsonb(lower(v_email));
+    exception when others then
+      v_ko := v_ko || jsonb_build_object('linia', v_l, 'motiu', sqlerrm);
+    end;
+  end loop;
+  return jsonb_build_object('afegits', v_ok, 'rebutjats', v_ko);
+end $$;
+
+create or replace function public.f_formador_editar(p_id uuid, p_nom text, p_rol text, p_actiu boolean)
+returns void
+language plpgsql volatile security definer set search_path = public, interna, pg_temp as $$
+begin
+  perform interna.exigeix_admin();
+  if p_rol not in ('admin','formador') then raise exception 'Rol no vàlid.' using errcode = 'P0001'; end if;
+  update public.formadors set nom = coalesce(nullif(btrim(p_nom), ''), nom), rol = p_rol, actiu = p_actiu where id = p_id;
+  if not exists (select 1 from public.formadors where rol = 'admin' and actiu) then
+    raise exception 'Ha de quedar com a mínim un administrador actiu.' using errcode = 'P0001';
+  end if;
+end $$;
+
+create or replace function public.f_config_desar(p_valors jsonb) returns void
+language plpgsql volatile security definer set search_path = public, interna, pg_temp as $$
+declare v public.config%rowtype;
+begin
+  perform interna.exigeix_admin();
+  update public.config c set
+    nom_centre = coalesce(nullif(btrim(p_valors->>'nom_centre'), ''), c.nom_centre),
+    any_academic = coalesce(nullif(btrim(p_valors->>'any_academic'), ''), c.any_academic),
+    codi_dia_actiu = coalesce((p_valors->>'codi_dia_actiu')::boolean, c.codi_dia_actiu),
+    mode_xarxa = coalesce(p_valors->>'mode_xarxa', c.mode_xarxa),
+    xarxes_centre = case when p_valors ? 'xarxes_centre'
+        then coalesce((select array_agg(x::cidr) from jsonb_array_elements_text(p_valors->'xarxes_centre') x), '{}'::cidr[])
+        else c.xarxes_centre end,
+    antirebot_segons = coalesce((p_valors->>'antirebot_segons')::int, c.antirebot_segons),
+    dispositius_max = coalesce((p_valors->>'dispositius_max')::int, c.dispositius_max),
+    formador_pot_desvincular = coalesce((p_valors->>'formador_pot_desvincular')::boolean, c.formador_pot_desvincular),
+    pin_intents_max = coalesce((p_valors->>'pin_intents_max')::int, c.pin_intents_max),
+    pin_bloqueig_minuts = coalesce((p_valors->>'pin_bloqueig_minuts')::int, c.pin_bloqueig_minuts),
+    avis_max_caracters = coalesce((p_valors->>'avis_max_caracters')::int, c.avis_max_caracters),
+    nota_max_caracters = coalesce((p_valors->>'nota_max_caracters')::int, c.nota_max_caracters),
+    avis_dies_enrere = coalesce((p_valors->>'avis_dies_enrere')::int, c.avis_dies_enrere),
+    avis_dies_endavant = coalesce((p_valors->>'avis_dies_endavant')::int, c.avis_dies_endavant),
+    avis_max_dia = coalesce((p_valors->>'avis_max_dia')::int, c.avis_max_dia),
+    hores_dia_per_defecte = coalesce((p_valors->>'hores_dia_per_defecte')::numeric, c.hores_dia_per_defecte),
+    domini_formadors = case when p_valors ? 'domini_formadors'
+        then coalesce((select array_agg(lower(btrim(x))) from jsonb_array_elements_text(p_valors->'domini_formadors') x), c.domini_formadors)
+        else c.domini_formadors end,
+    retencio_mesos = coalesce((p_valors->>'retencio_mesos')::int, c.retencio_mesos),
+    purga_activa = coalesce((p_valors->>'purga_activa')::boolean, c.purga_activa),
+    actualitzat_el = interna.ara()
+  where c.id = 1
+  returning * into v;
+  if v.mode_xarxa = 'bloquejar' and cardinality(v.xarxes_centre) = 0 then
+    raise exception 'Per bloquejar fora de la xarxa cal configurar almenys una xarxa del centre.' using errcode = 'P0001';
+  end if;
+end $$;
+
+create or replace function public.f_token_regenerar(p_tipus text) returns text
+language plpgsql volatile security definer set search_path = public, interna, extensions, pg_temp as $$
+declare v text := encode(gen_random_bytes(18), 'hex');
+begin
+  perform interna.exigeix_admin();
+  if p_tipus = 'porta' then update public.config set token_porta = v, actualitzat_el = interna.ara() where id = 1;
+  elsif p_tipus = 'pc' then update public.config set token_pc = v, actualitzat_el = interna.ara() where id = 1;
+  else raise exception 'Tipus de token no vàlid (porta o pc).' using errcode = 'P0001';
+  end if;
+  return v;
+end $$;
+
+-- Mostra la IP pública del formador (no es desa) i si cau dins la xarxa del centre
+create or replace function public.f_xarxa_estat() returns jsonb
+language plpgsql volatile security definer set search_path = public, interna, pg_temp as $$
+begin
+  perform interna.exigeix_formador();
+  return jsonb_build_object('ip', host(interna.ip_client()), 'dins_xarxa_centre', interna.a_xarxa());
+end $$;
+
+create or replace function public.f_xarxa_afegir_actual() returns text
+language plpgsql volatile security definer set search_path = public, interna, pg_temp as $$
+declare v_ip inet := interna.ip_client(); v_c cidr;
+begin
+  perform interna.exigeix_admin();
+  if v_ip is null then raise exception 'No s''ha pogut detectar la IP actual.' using errcode = 'P0001'; end if;
+  v_c := set_masklen(v_ip, case when family(v_ip) = 4 then 32 else 128 end)::cidr;
+  update public.config set xarxes_centre = (select array(select distinct x from unnest(xarxes_centre || v_c) x)),
+         actualitzat_el = interna.ara() where id = 1;
+  return v_c::text;
+end $$;
+
+-- 7.2 Cursos i calendari
+create or replace function public.f_curs_desar(p_id uuid, p_nom text, p_any text, p_hora_inici time,
+                                               p_hora_fi time, p_actiu boolean default true)
+returns uuid
+language plpgsql volatile security definer set search_path = public, interna, pg_temp as $$
+declare v_id uuid := coalesce(p_id, gen_random_uuid());
+begin
+  perform interna.exigeix_admin();
+  insert into public.cursos (id, nom, any_academic, hora_inici, hora_fi, actiu)
+  values (v_id, btrim(p_nom), btrim(p_any), p_hora_inici, p_hora_fi, p_actiu)
+  on conflict (id) do update set nom = excluded.nom, any_academic = excluded.any_academic,
+        hora_inici = excluded.hora_inici, hora_fi = excluded.hora_fi, actiu = excluded.actiu;
+  return v_id;
+end $$;
+
+create or replace function public.f_periode_desar(p_id uuid, p_curs uuid, p_nom text, p_inici date, p_fi date,
+                                                  p_dies smallint[] default '{1,2,3,4,5}',
+                                                  p_hora_inici time default null, p_hora_fi time default null)
+returns uuid
+language plpgsql volatile security definer set search_path = public, interna, pg_temp as $$
+declare v_id uuid := coalesce(p_id, gen_random_uuid());
+begin
+  perform interna.exigeix_formador();
+  insert into public.periodes (id, curs_id, nom, data_inici, data_fi, dies_setmana, hora_inici, hora_fi)
+  values (v_id, p_curs, btrim(p_nom), p_inici, p_fi, p_dies, p_hora_inici, p_hora_fi)
+  on conflict (id) do update set nom = excluded.nom, data_inici = excluded.data_inici, data_fi = excluded.data_fi,
+        dies_setmana = excluded.dies_setmana, hora_inici = excluded.hora_inici, hora_fi = excluded.hora_fi;
+  return v_id;
+end $$;
+
+create or replace function public.f_periode_esborrar(p_id uuid) returns void
+language plpgsql volatile security definer set search_path = public, interna, pg_temp as $$
+begin
+  perform interna.exigeix_formador();
+  delete from public.periodes where id = p_id;
+end $$;
+
+create or replace function public.f_festiu_desar(p_cursos uuid[], p_data date, p_nom text, p_tipus text default 'festiu')
+returns void
+language plpgsql volatile security definer set search_path = public, interna, pg_temp as $$
+declare v uuid;
+begin
+  perform interna.exigeix_formador();
+  if p_tipus not in ('festiu','no_lectiu') then raise exception 'Tipus no vàlid.' using errcode = 'P0001'; end if;
+  foreach v in array p_cursos loop
+    insert into public.festius (curs_id, data, nom, tipus) values (v, p_data, btrim(p_nom), p_tipus)
+    on conflict (curs_id, data) do update set nom = excluded.nom, tipus = excluded.tipus;
+  end loop;
+end $$;
+
+create or replace function public.f_festiu_esborrar(p_curs uuid, p_data date) returns void
+language plpgsql volatile security definer set search_path = public, interna, pg_temp as $$
+begin
+  perform interna.exigeix_formador();
+  delete from public.festius where curs_id = p_curs and data = p_data;
+end $$;
+
+create or replace function public.f_excepcio_desar(p_curs uuid, p_data date, p_tipus text,
+                                                   p_hora_inici time default null, p_hora_fi time default null,
+                                                   p_motiu text default null)
+returns void
+language plpgsql volatile security definer set search_path = public, interna, pg_temp as $$
+begin
+  perform interna.exigeix_formador();
+  if p_tipus = 'horari_especial' and (p_hora_inici is null or p_hora_fi is null or p_hora_fi <= p_hora_inici) then
+    raise exception 'Un horari especial necessita hora d''inici i de fi (fi posterior a l''inici).' using errcode = 'P0001';
+  end if;
+  insert into public.excepcions (curs_id, data, tipus, hora_inici, hora_fi, motiu)
+  values (p_curs, p_data, p_tipus,
+          case when p_tipus = 'horari_especial' then p_hora_inici end,
+          case when p_tipus = 'horari_especial' then p_hora_fi end, nullif(btrim(p_motiu), ''))
+  on conflict (curs_id, data) do update set tipus = excluded.tipus, hora_inici = excluded.hora_inici,
+        hora_fi = excluded.hora_fi, motiu = excluded.motiu;
+end $$;
+
+create or replace function public.f_excepcio_esborrar(p_curs uuid, p_data date) returns void
+language plpgsql volatile security definer set search_path = public, interna, pg_temp as $$
+begin
+  perform interna.exigeix_formador();
+  delete from public.excepcions where curs_id = p_curs and data = p_data;
+end $$;
+
+-- Substitueix el calendari del curs destí pel del curs origen
+create or replace function public.f_calendari_copiar(p_origen uuid, p_desti uuid) returns jsonb
+language plpgsql volatile security definer set search_path = public, interna, pg_temp as $$
+declare n_p int; n_f int; n_e int;
+begin
+  perform interna.exigeix_formador();
+  if p_origen = p_desti then raise exception 'Origen i destí són el mateix curs.' using errcode = 'P0001'; end if;
+  delete from public.periodes where curs_id = p_desti;
+  delete from public.festius where curs_id = p_desti;
+  delete from public.excepcions where curs_id = p_desti;
+  insert into public.periodes (curs_id, nom, data_inici, data_fi, dies_setmana, hora_inici, hora_fi)
+    select p_desti, nom, data_inici, data_fi, dies_setmana, hora_inici, hora_fi from public.periodes where curs_id = p_origen;
+  get diagnostics n_p = row_count;
+  insert into public.festius (curs_id, data, nom, tipus)
+    select p_desti, data, nom, tipus from public.festius where curs_id = p_origen;
+  get diagnostics n_f = row_count;
+  insert into public.excepcions (curs_id, data, tipus, hora_inici, hora_fi, motiu)
+    select p_desti, data, tipus, hora_inici, hora_fi, motiu from public.excepcions where curs_id = p_origen;
+  get diagnostics n_e = row_count;
+  return jsonb_build_object('periodes', n_p, 'festius', n_f, 'excepcions', n_e);
+end $$;
+
+create or replace function public.f_calendari_mes(p_curs uuid, p_any int, p_mes int)
+returns table (dia date, lectiu boolean, tipus text, motiu text, hora_inici time, hora_fi time, minuts_esperats int)
+language plpgsql stable security definer set search_path = public, interna, pg_temp as $$
+#variable_conflict use_column
+declare v_ini date := make_date(p_any, p_mes, 1);
+begin
+  perform interna.exigeix_formador();
+  return query
+  select g::date, c.lectiu, c.tipus, c.motiu, c.hora_inici, c.hora_fi, c.minuts_esperats
+  from generate_series(v_ini::timestamp, (v_ini + interval '1 month - 1 day'), interval '1 day') g
+  cross join lateral interna.calendari_dia(p_curs, g::date) c
+  order by 1;
+end $$;
+
+-- 7.3 Alumnes
+create or replace function public.f_alumnes_importar(p_curs uuid, p_text text) returns jsonb
+language plpgsql volatile security definer set search_path = public, interna, extensions, pg_temp as $$
+declare
+  v_l text; v_nom text; v_alias text; v_pin text; v_id uuid; v_n int := 0;
+  v_ok jsonb := '[]'::jsonb; v_ko jsonb := '[]'::jsonb;
+begin
+  perform interna.exigeix_formador();
+  if not exists (select 1 from public.cursos where id = p_curs) then
+    raise exception 'Curs inexistent.' using errcode = 'P0001';
+  end if;
+  for v_l in select regexp_split_to_table(coalesce(p_text, ''), E'\r?\n') loop
+    v_n := v_n + 1;
+    v_nom := btrim(regexp_replace(v_l, '\s+', ' ', 'g'));
+    continue when v_nom = '';
+    if char_length(v_nom) < 2 or char_length(v_nom) > 120 then
+      v_ko := v_ko || jsonb_build_object('linia', v_n, 'nom', v_nom, 'motiu', 'Nom massa curt o massa llarg.');
+      continue;
+    end if;
+    v_alias := interna.normalitza(v_nom);
+    if exists (select 1 from public.alumnes where alias_login = v_alias and estat = 'actiu') then
+      v_ko := v_ko || jsonb_build_object('linia', v_n, 'nom', v_nom,
+              'motiu', 'Ja existeix un alumne actiu amb aquest nom. Afegeix un element distintiu (p. ex. segon cognom).');
+      continue;
+    end if;
+    insert into public.alumnes (curs_id, nom, alias_login) values (p_curs, v_nom, v_alias) returning id into v_id;
+    v_pin := interna.nou_pin();
+    insert into public.alumne_pin (alumne_id, pin_hash) values (v_id, crypt(v_pin, gen_salt('bf', 8)));
+    v_ok := v_ok || jsonb_build_object('id', v_id, 'nom', v_nom, 'pin', v_pin);
+  end loop;
+  return jsonb_build_object('creats', v_ok, 'rebutjats', v_ko);
+end $$;
+
+create or replace function public.f_alumne_desar(p_id uuid, p_nom text, p_curs uuid, p_data_inici date,
+                                                 p_data_baixa date, p_estat text default 'actiu')
+returns void
+language plpgsql volatile security definer set search_path = public, interna, extensions, pg_temp as $$
+begin
+  perform interna.exigeix_formador();
+  if p_estat not in ('actiu','baixa') then raise exception 'Estat no vàlid.' using errcode = 'P0001'; end if;
+  begin
+    update public.alumnes set nom = btrim(p_nom), alias_login = interna.normalitza(p_nom), curs_id = p_curs,
+           data_inici = p_data_inici, data_baixa = p_data_baixa, estat = p_estat
+     where id = p_id;
+  exception when unique_violation then
+    raise exception 'Ja existeix un alumne actiu amb aquest nom.' using errcode = 'P0001';
+  end;
+end $$;
+
+create or replace function public.f_alumne_pin_reset(p_id uuid) returns text
+language plpgsql volatile security definer set search_path = public, interna, extensions, pg_temp as $$
+declare v_pin text := interna.nou_pin();
+begin
+  perform interna.exigeix_formador();
+  update public.alumne_pin set pin_hash = crypt(v_pin, gen_salt('bf', 8)), fallits = 0, bloquejos = 0,
+         bloquejat_fins = null, canviat_el = interna.ara() where alumne_id = p_id;
+  if not found then raise exception 'Alumne inexistent.' using errcode = 'P0001'; end if;
+  return v_pin;
+end $$;
+
+create or replace function public.f_dispositiu_desvincular(p_id uuid, p_motiu text default null) returns void
+language plpgsql volatile security definer set search_path = public, interna, pg_temp as $$
+declare v_f uuid := interna.exigeix_formador(); v_cfg public.config%rowtype; v_d public.dispositius%rowtype;
+begin
+  select * into v_cfg from public.config c where c.id = 1;
+  if not interna.es_admin() and not v_cfg.formador_pot_desvincular then
+    raise exception 'Només un administrador pot desvincular dispositius.' using errcode = '42501';
+  end if;
+  update public.dispositius set estat = 'desvinculat', desvinculat_el = interna.ara(),
+         desvinculat_motiu = nullif(btrim(p_motiu), ''), desvinculat_per = v_f
+   where id = p_id and estat = 'actiu' returning * into v_d;
+  if not found then raise exception 'Dispositiu inexistent o ja desvinculat.' using errcode = 'P0001'; end if;
+  insert into public.dispositiu_events (alumne_id, dispositiu_id, event, quan, per_formador, detall)
+  values (v_d.alumne_id, v_d.id, 'desvinculat', interna.ara(), v_f, nullif(btrim(p_motiu), ''));
+end $$;
+
+-- 7.4 Correccions de marcatges (sempre amb motiu; auditades; seqüència E/S alternada per dia)
+create or replace function interna.valida_dia(p_alumne uuid, p_dia date) returns void
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare r record; v_prev text := null;
+begin
+  for r in select f.tipus from public.fitxatges f
+            where f.alumne_id = p_alumne and f.dia = p_dia and not f.anulat order by f.moment, f.id loop
+    if v_prev is null and r.tipus <> 'ENTRADA' then
+      raise exception 'El primer marcatge del dia % ha de ser una entrada.', p_dia using errcode = 'P0001';
+    end if;
+    if v_prev = r.tipus then
+      raise exception 'Els marcatges del dia % han d''alternar entrada i sortida.', p_dia using errcode = 'P0001';
+    end if;
+    v_prev := r.tipus;
+  end loop;
+end $$;
+
+create or replace function public.f_fitxatge_crear(p_alumne uuid, p_tipus text, p_moment timestamptz,
+                                                   p_motiu text, p_avis uuid default null)
+returns bigint
+language plpgsql volatile security definer set search_path = public, interna, pg_temp as $$
+declare v_f uuid := interna.exigeix_formador(); v_id bigint;
+begin
+  if p_tipus not in ('ENTRADA','SORTIDA') then raise exception 'Tipus no vàlid.' using errcode = 'P0001'; end if;
+  if char_length(btrim(coalesce(p_motiu, ''))) < 3 then raise exception 'Cal indicar el motiu de la correcció.' using errcode = 'P0001'; end if;
+  if p_moment > interna.ara() + interval '1 minute' then raise exception 'No es pot registrar un marcatge futur.' using errcode = 'P0001'; end if;
+  if not exists (select 1 from public.alumnes where id = p_alumne) then raise exception 'Alumne inexistent.' using errcode = 'P0001'; end if;
+  insert into public.fitxatges (alumne_id, tipus, moment, origen, creat_per, motiu, avis_id)
+  values (p_alumne, p_tipus, p_moment, 'formador', v_f, btrim(p_motiu), p_avis)
+  returning id into v_id;
+  perform interna.valida_dia(p_alumne, interna.dia_madrid(p_moment));
+  return v_id;
+end $$;
+
+create or replace function public.f_fitxatge_editar(p_id bigint, p_moment timestamptz, p_tipus text, p_motiu text)
+returns void
+language plpgsql volatile security definer set search_path = public, interna, pg_temp as $$
+declare v_f uuid := interna.exigeix_formador(); v_old public.fitxatges%rowtype;
+begin
+  if p_tipus not in ('ENTRADA','SORTIDA') then raise exception 'Tipus no vàlid.' using errcode = 'P0001'; end if;
+  if char_length(btrim(coalesce(p_motiu, ''))) < 3 then raise exception 'Cal indicar el motiu de la correcció.' using errcode = 'P0001'; end if;
+  if p_moment > interna.ara() + interval '1 minute' then raise exception 'No es pot registrar un marcatge futur.' using errcode = 'P0001'; end if;
+  select * into v_old from public.fitxatges where id = p_id and not anulat;
+  if not found then raise exception 'Marcatge inexistent o anul·lat.' using errcode = 'P0001'; end if;
+  update public.fitxatges set moment = p_moment, tipus = p_tipus, motiu = btrim(p_motiu),
+         modificat_el = interna.ara(), modificat_per = v_f where id = p_id;
+  perform interna.valida_dia(v_old.alumne_id, v_old.dia);
+  perform interna.valida_dia(v_old.alumne_id, interna.dia_madrid(p_moment));
+end $$;
+
+create or replace function public.f_fitxatge_anular(p_id bigint, p_motiu text) returns void
+language plpgsql volatile security definer set search_path = public, interna, pg_temp as $$
+declare v_f uuid := interna.exigeix_formador(); v_old public.fitxatges%rowtype;
+begin
+  if char_length(btrim(coalesce(p_motiu, ''))) < 3 then raise exception 'Cal indicar el motiu de l''anul·lació.' using errcode = 'P0001'; end if;
+  select * into v_old from public.fitxatges where id = p_id and not anulat;
+  if not found then raise exception 'Marcatge inexistent o ja anul·lat.' using errcode = 'P0001'; end if;
+  update public.fitxatges set anulat = true, anulat_el = interna.ara(), anulat_per = v_f, anulat_motiu = btrim(p_motiu)
+   where id = p_id;
+  perform interna.valida_dia(v_old.alumne_id, v_old.dia);
+end $$;
+
+-- 7.5 Avisos
+create or replace function public.f_avis_revisar(p_id uuid, p_nota text default null) returns void
+language plpgsql volatile security definer set search_path = public, interna, pg_temp as $$
+declare v_f uuid := interna.exigeix_formador(); v_cfg public.config%rowtype; v_nota text := nullif(btrim(coalesce(p_nota, '')), '');
+begin
+  select * into v_cfg from public.config c where c.id = 1;
+  if v_nota is not null and char_length(v_nota) > v_cfg.nota_max_caracters then
+    raise exception 'La nota pot tenir com a màxim % caràcters.', v_cfg.nota_max_caracters using errcode = 'P0001';
+  end if;
+  update public.avisos set nota_formador = v_nota, estat = 'revisat', revisat_per = v_f, revisat_el = interna.ara()
+   where id = p_id;
+  if not found then raise exception 'Avís inexistent.' using errcode = 'P0001'; end if;
+end $$;
+
+-- 7.6 Consultes i informes
+create or replace function public.f_avui(p_curs uuid)
+returns table (alumne_id uuid, nom text, estat text, primera_entrada text, darrera_marca text,
+               a_la_xarxa boolean, origen text, avisos_avui int, sense_sortida_pendents int)
+language plpgsql stable security definer set search_path = public, interna, pg_temp as $$
+#variable_conflict use_column
+declare v_dia date := interna.dia_madrid(interna.ara());
+begin
+  perform interna.exigeix_formador();
+  return query
+  select a.id, a.nom,
+         case u.tipus when 'ENTRADA' then 'dins' when 'SORTIDA' then 'sortit' else 'sense_marca' end,
+         to_char(pe.moment at time zone 'Europe/Madrid', 'HH24:MI'),
+         to_char(u.moment at time zone 'Europe/Madrid', 'HH24:MI'),
+         u.a_la_xarxa, u.origen,
+         (select count(*)::int from public.avisos v where v.alumne_id = a.id and v.data = v_dia),
+         jsonb_array_length(interna.sense_sortida_dies(a.id, 60))
+  from public.alumnes a
+  left join lateral (select f.tipus, f.moment, f.a_la_xarxa, f.origen from public.fitxatges f
+                     where f.alumne_id = a.id and f.dia = v_dia and not f.anulat
+                     order by f.moment desc, f.id desc limit 1) u on true
+  left join lateral (select f.moment from public.fitxatges f
+                     where f.alumne_id = a.id and f.dia = v_dia and not f.anulat and f.tipus = 'ENTRADA'
+                     order by f.moment limit 1) pe on true
+  where a.curs_id = p_curs and a.estat = 'actiu'
+  order by a.nom;
+end $$;
+
+create or replace function public.f_sense_sortida(p_curs uuid default null)
+returns table (alumne_id uuid, nom text, curs_id uuid, dia date, hora_entrada text, fitxatge_id bigint)
+language plpgsql stable security definer set search_path = public, interna, pg_temp as $$
+#variable_conflict use_column
+begin
+  perform interna.exigeix_formador();
+  return query
+  select a.id, a.nom, a.curs_id, f.dia, to_char(f.moment at time zone 'Europe/Madrid', 'HH24:MI'), f.id
+  from public.fitxatges f join public.alumnes a on a.id = f.alumne_id
+  where f.tipus = 'ENTRADA' and not f.anulat and f.dia < interna.dia_madrid(interna.ara())
+    and (p_curs is null or a.curs_id = p_curs)
+    and not exists (select 1 from public.fitxatges s
+                    where s.alumne_id = f.alumne_id and s.dia = f.dia and not s.anulat
+                      and s.tipus = 'SORTIDA' and s.moment > f.moment)
+  order by f.dia desc, a.nom;
+end $$;
+
+create or replace function public.f_resum_alumne(p_alumne uuid, p_des date default null, p_fins date default null)
+returns jsonb
+language plpgsql stable security definer set search_path = public, interna, pg_temp as $$
+begin
+  perform interna.exigeix_formador();
+  return jsonb_build_object(
+    'totals', interna.resum_totals(p_alumne, p_des, p_fins),
+    'dies', interna.dies_json(p_alumne, p_des, p_fins));
+end $$;
+
+create or replace function public.f_resum_curs(p_curs uuid, p_des date default null, p_fins date default null)
+returns table (alumne_id uuid, nom text, estat text, totals jsonb)
+language plpgsql stable security definer set search_path = public, interna, pg_temp as $$
+#variable_conflict use_column
+begin
+  perform interna.exigeix_formador();
+  return query
+  select a.id, a.nom, a.estat, interna.resum_totals(a.id, p_des, p_fins)
+  from public.alumnes a where a.curs_id = p_curs order by a.nom;
+end $$;
+
+create or replace function public.f_codi_dia() returns text
+language plpgsql volatile security definer set search_path = public, interna, extensions, pg_temp as $$
+declare v_act boolean;
+begin
+  perform interna.exigeix_formador();
+  select codi_dia_actiu into v_act from public.config where id = 1;
+  if not v_act then return null; end if;
+  return interna.codi_dia_avui();
+end $$;
+
+-- ---------------------------------------------------------------------
+-- 8. Manteniment (pg_cron) · retenció desactivada per defecte
+-- ---------------------------------------------------------------------
+create or replace function interna.manteniment_diari() returns void
+language plpgsql volatile security definer set search_path = public, interna, pg_temp as $$
+declare v_cfg public.config%rowtype; v_lim date;
+begin
+  select * into v_cfg from public.config c where c.id = 1;
+  delete from public.codi_dia where data < interna.dia_madrid(interna.ara()) - 30;
+  if v_cfg.purga_activa then
+    v_lim := (interna.dia_madrid(interna.ara()) - (v_cfg.retencio_mesos * interval '1 month'))::date;
+    delete from public.fitxatges where dia < v_lim;
+    delete from public.avisos where data < v_lim;
+    delete from public.dispositiu_events where quan < v_lim;
+    delete from public.auditoria where quan < v_lim;
+    delete from public.alumnes a where a.estat = 'baixa' and coalesce(a.data_baixa, v_lim) < v_lim
+      and not exists (select 1 from public.fitxatges f where f.alumne_id = a.id);
+  end if;
+end $$;
+
+do $$
+begin
+  if exists (select 1 from pg_available_extensions where name = 'pg_cron') then
+    create extension if not exists pg_cron;
+    perform cron.unschedule(jobid) from cron.job where jobname = 'manteniment_diari';
+    perform cron.schedule('manteniment_diari', '30 3 * * *', 'select interna.manteniment_diari()');
+  else
+    raise notice 'pg_cron no disponible: activa''l a Database > Extensions i torna a executar aquest bloc.';
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- 9. Seguretat: RLS + privilegis (deny by default)
+-- ---------------------------------------------------------------------
+do $$
+declare t text;
+begin
+  foreach t in array array['config','formadors','cursos','periodes','festius','excepcions','alumnes','alumne_pin',
+                           'dispositius','dispositiu_events','avisos','fitxatges','codi_dia','auditoria']
+  loop
+    execute format('alter table public.%I enable row level security', t);
+  end loop;
+end $$;
+
+-- Lectura per a formadors actius. Cap política d'escriptura: tot s'escriu via RPC.
+do $$
+declare t text;
+begin
+  foreach t in array array['config','cursos','periodes','festius','excepcions','alumnes','dispositius',
+                           'dispositiu_events','avisos','fitxatges','codi_dia']
+  loop
+    execute format('drop policy if exists sel_formador on public.%I', t);
+    execute format('create policy sel_formador on public.%I for select to authenticated using (interna.es_formador())', t);
+  end loop;
+end $$;
+drop policy if exists sel_formadors on public.formadors;
+create policy sel_formadors on public.formadors for select to authenticated
+  using (user_id = auth.uid() or interna.es_admin());
+drop policy if exists sel_auditoria on public.auditoria;
+create policy sel_auditoria on public.auditoria for select to authenticated using (interna.es_admin());
+-- alumne_pin: sense cap política = inaccessible per a anon/authenticated
+
+revoke all on all tables in schema public from anon, authenticated;
+revoke all on all sequences in schema public from anon, authenticated;
+revoke execute on all functions in schema public from public, anon, authenticated;
+revoke all on schema interna from public, anon, authenticated;
+revoke execute on all functions in schema interna from public, anon, authenticated;
+
+alter default privileges in schema public revoke all on tables from anon, authenticated;
+alter default privileges in schema public revoke all on sequences from anon, authenticated;
+alter default privileges in schema public revoke execute on functions from public, anon, authenticated;
+
+grant select on public.config, public.formadors, public.cursos, public.periodes, public.festius,
+      public.excepcions, public.dispositiu_events, public.avisos, public.fitxatges, public.codi_dia,
+      public.auditoria to authenticated;
+-- Columnes explícites: el front ha de fer select amb llista de columnes (no "*")
+grant select (id, curs_id, nom, alias_login, estat, data_inici, data_baixa, creat_el) on public.alumnes to authenticated;
+grant select (id, alumne_id, info, estat, vinculat_el, ultim_us, desvinculat_el, desvinculat_motiu, desvinculat_per)
+      on public.dispositius to authenticated;
+
+grant usage on schema interna to authenticated;
+grant execute on function interna.es_formador(), interna.es_admin() to authenticated;
+
+do $$
+declare r record;
+begin
+  for r in select p.oid::regprocedure as sig, p.proname
+             from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'
+  loop
+    if r.proname = 'config_publica' or r.proname like 'alumne\_%' then
+      execute format('grant execute on function %s to anon, authenticated', r.sig);
+    elsif r.proname like 'f\_%' then
+      execute format('grant execute on function %s to authenticated', r.sig);
+    end if;
+  end loop;
+end $$;
+
+-- Fi de 02.Esquema.sql

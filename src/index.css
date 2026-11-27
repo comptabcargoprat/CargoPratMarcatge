@@ -1,0 +1,94 @@
+@import "tailwindcss";
+
+/* Tipografies allotjades al lloc (public/fonts): cap petició a tercers */
+@font-face { font-family: 'Plus Jakarta Sans'; font-style: normal; font-weight: 400; font-display: swap; src: url(/fonts/plus-jakarta-sans-latin-400-normal.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Plus Jakarta Sans'; font-style: normal; font-weight: 500; font-display: swap; src: url(/fonts/plus-jakarta-sans-latin-500-normal.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Plus Jakarta Sans'; font-style: normal; font-weight: 600; font-display: swap; src: url(/fonts/plus-jakarta-sans-latin-600-normal.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Plus Jakarta Sans'; font-style: normal; font-weight: 700; font-display: swap; src: url(/fonts/plus-jakarta-sans-latin-700-normal.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 400; font-display: swap; src: url(/fonts/jetbrains-mono-latin-400-normal.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 500; font-display: swap; src: url(/fonts/jetbrains-mono-latin-500-normal.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 700; font-display: swap; src: url(/fonts/jetbrains-mono-latin-700-normal.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Plus Jakarta Sans'; font-style: normal; font-weight: 400; font-display: swap; src: url(/fonts/plus-jakarta-sans-latin-ext-400-normal.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Plus Jakarta Sans'; font-style: normal; font-weight: 500; font-display: swap; src: url(/fonts/plus-jakarta-sans-latin-ext-500-normal.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Plus Jakarta Sans'; font-style: normal; font-weight: 600; font-display: swap; src: url(/fonts/plus-jakarta-sans-latin-ext-600-normal.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Plus Jakarta Sans'; font-style: normal; font-weight: 700; font-display: swap; src: url(/fonts/plus-jakarta-sans-latin-ext-700-normal.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 400; font-display: swap; src: url(/fonts/jetbrains-mono-latin-ext-400-normal.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 500; font-display: swap; src: url(/fonts/jetbrains-mono-latin-ext-500-normal.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 700; font-display: swap; src: url(/fonts/jetbrains-mono-latin-ext-700-normal.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+
+/* Tokens de marca (04.Pantalles §5) */
+@theme {
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  --color-marca: #0095D6;      /* decoratiu: ratlles, gràfics */
+  --color-primari: #0077B3;    /* botons, enllaços, pestanya activa */
+  --color-primari-fort: #00638F;
+  --color-gris-marca: #65696B;
+  --radius-xl: 0.875rem;
+  --radius-2xl: 1.125rem;
+}
+
+/* Colors semàntics: canvien segons el mode (clar = formador, fosc = alumne) */
+@theme inline {
+  --color-fons: var(--c-fons);
+  --color-targeta: var(--c-targeta);
+  --color-elevat: var(--c-elevat);
+  --color-text: var(--c-text);
+  --color-text2: var(--c-text2);
+  --color-vora: var(--c-vora);
+  --color-enllac: var(--c-enllac);
+  --color-ok-bg: var(--t-ok-bg);   --color-ok-fg: var(--t-ok-fg);   --color-ok-vora: var(--t-ok-vora);
+  --color-av-bg: var(--t-av-bg);   --color-av-fg: var(--t-av-fg);   --color-av-vora: var(--t-av-vora);
+  --color-er-bg: var(--t-er-bg);   --color-er-fg: var(--t-er-fg);   --color-er-vora: var(--t-er-vora);
+  --color-pe-bg: var(--t-pe-bg);   --color-pe-fg: var(--t-pe-fg);   --color-pe-vora: var(--t-pe-vora);
+  --color-in-bg: var(--t-in-bg);   --color-in-fg: var(--t-in-fg);   --color-in-vora: var(--t-in-vora);
+  --color-ne-bg: var(--t-ne-bg);   --color-ne-fg: var(--t-ne-fg);   --color-ne-vora: var(--t-ne-vora);
+}
+
+/* Mode clar (formador): slate-50 amb targetes blanques */
+.tema-clar {
+  color-scheme: light;
+  --c-fons: #f8fafc; --c-targeta: #ffffff; --c-elevat: #f1f5f9;
+  --c-text: #0f172a; --c-text2: #475569; --c-vora: #cbd5e1; --c-enllac: #0077B3;
+  /* entrada = verd, sortida = ambre, error/festiu/falta = rosa, pendent = porpra, info = cel */
+  --t-ok-bg: #ecfdf5; --t-ok-fg: #065f46; --t-ok-vora: #6ee7b7;
+  --t-av-bg: #fffbeb; --t-av-fg: #92400e; --t-av-vora: #fcd34d;
+  --t-er-bg: #fff1f2; --t-er-fg: #9f1239; --t-er-vora: #fda4af;
+  --t-pe-bg: #faf5ff; --t-pe-fg: #6b21a8; --t-pe-vora: #d8b4fe;
+  --t-in-bg: #f0f9ff; --t-in-fg: #075985; --t-in-vora: #7dd3fc;
+  --t-ne-bg: #f1f5f9; --t-ne-fg: #334155; --t-ne-vora: #cbd5e1;
+}
+
+/* Mode fosc (alumne): slate-950/900/800 */
+.tema-fosc {
+  color-scheme: dark;
+  --c-fons: #020617; --c-targeta: #0f172a; --c-elevat: #1e293b;
+  --c-text: #f1f5f9; --c-text2: #b6c2d2; --c-vora: #475569; --c-enllac: #5CC3F2;
+  --t-ok-bg: #022c22; --t-ok-fg: #6ee7b7; --t-ok-vora: #047857;
+  --t-av-bg: #2d1b02; --t-av-fg: #fcd34d; --t-av-vora: #b45309;
+  --t-er-bg: #3b0a1a; --t-er-fg: #fda4af; --t-er-vora: #be123c;
+  --t-pe-bg: #2e1065; --t-pe-fg: #d8b4fe; --t-pe-vora: #7e22ce;
+  --t-in-bg: #082f49; --t-in-fg: #7dd3fc; --t-in-vora: #0369a1;
+  --t-ne-bg: #1e293b; --t-ne-fg: #cbd5e1; --t-ne-vora: #475569;
+}
+
+html { font-size: 16px; }
+body { margin: 0; font-family: var(--font-sans); font-size: 15px; line-height: 1.5; -webkit-text-size-adjust: 100%; }
+.tema-clar, .tema-fosc { background: var(--c-fons); color: var(--c-text); min-height: 100dvh; }
+
+/* Focus visible per a teclat */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 3px solid var(--color-marca); outline-offset: 2px; border-radius: 6px;
+}
+.hora { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+/* Impressió: informes i llistes de PIN, sense navegació */
+@media print {
+  .no-imprimir { display: none !important; }
+  .tema-clar, .tema-fosc { background: #fff !important; color: #000 !important; }
+  body { font-size: 12px; }
+}

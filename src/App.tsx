@@ -1,0 +1,21 @@
+import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
+import Inici from './alumne/Inici'
+import Entrada from './alumne/Entrada'
+import Login from './formador/Login'
+import Kit from './Kit'
+
+// HashRouter: GitHub Pages no té reescriptura de rutes.
+export default function App() {
+  return (
+    <HashRouter>
+      <Routes>
+        <Route path="/" element={<Inici />} />
+        <Route path="/q/:tokenPorta" element={<Entrada />} />
+        <Route path="/pc/:tokenPc" element={<Entrada />} />
+        <Route path="/formador/*" element={<Login />} />
+        <Route path="/kit" element={<Kit />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </HashRouter>
+  )
+}

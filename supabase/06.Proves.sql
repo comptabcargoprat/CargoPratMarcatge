@@ -1,0 +1,530 @@
+-- =====================================================================
+-- CargoPratMarcatge · 06.Proves.sql  (opcional, per al fil 2)
+-- Executa els casos de prova de 01.Regles.md contra 02.Esquema.sql.
+-- Tot dins d'una transacció que acaba en ROLLBACK: no deixa dades.
+-- Ús: psql -v ON_ERROR_STOP=1 -f 06.Proves.sql   (o enganxar al SQL Editor)
+-- Cada prova imprimeix "OK <id>"; si una falla, l'script s'atura amb l'ID.
+-- Només les proves de rol (SEC*) necessiten els rols anon/authenticated de Supabase.
+-- =====================================================================
+begin;
+
+create function pg_temp.ara(p text) returns void language plpgsql as $$
+begin
+  execute format('create or replace function interna.ara() returns timestamptz language sql stable as $f$ select %L::timestamptz $f$', p);
+end $$;
+
+create function pg_temp.alumne(p_nom text, p_curs uuid, p_pin text default '4321') returns uuid language plpgsql as $$
+declare v uuid;
+begin
+  insert into public.alumnes (curs_id, nom, alias_login) values (p_curs, p_nom, interna.normalitza(p_nom)) returning id into v;
+  insert into public.alumne_pin (alumne_id, pin_hash) values (v, extensions.crypt(p_pin, extensions.gen_salt('bf', 6)));
+  return v;
+end $$;
+
+create function pg_temp.marca(p_al uuid, p_tipus text, p_moment text) returns void language sql as $$
+  insert into public.fitxatges (alumne_id, tipus, moment, origen, creat_per, motiu)
+  select p_al, p_tipus, p_moment::timestamptz, 'formador', f.id, 'prova' from public.formadors f where f.rol = 'admin' limit 1
+$$;
+
+-- Dispositiu de prova: token de 64 caràcters
+create function pg_temp.dev(p_n int) returns text language sql as $$ select repeat(p_n::text, 64) $$;
+create function pg_temp.auth_m(p_n int) returns jsonb language sql as $$
+  select jsonb_build_object('canal','mobil','token',(select token_porta from public.config where id=1),'dispositiu',pg_temp.dev(p_n))
+$$;
+
+-- ---------------------------------------------------------------------
+-- Fixture: admin autenticat, curs, calendari
+-- ---------------------------------------------------------------------
+do $$
+declare v_uid uuid;
+begin
+  -- A Supabase real l'usuari pot existir ja: s'esborra DINS la transacció (es reverteix al final)
+  delete from auth.users where email in ('o.vega.gonzalez@elprat.cat', 'intrus@exemple.com');
+  insert into auth.users (id, email) values (gen_random_uuid(), 'o.vega.gonzalez@elprat.cat') returning id into v_uid;
+  perform set_config('request.jwt.claim.sub', v_uid::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_uid, 'role', 'authenticated')::text, true);
+  assert (select user_id from public.formadors where email = 'o.vega.gonzalez@elprat.cat') = v_uid, 'enllaç auth->formador';
+  begin
+    insert into auth.users (id, email) values (gen_random_uuid(), 'intrus@exemple.com');
+    raise exception 'FALLA: s''ha deixat registrar un correu no autoritzat';
+  exception when raise_exception then
+    assert sqlerrm like 'Correu no autoritzat%', sqlerrm;
+  end;
+  raise notice 'OK AUTH1 (llista tancada de formadors)';
+end $$;
+
+create temp table fx as select gen_random_uuid() as curs, gen_random_uuid() as buit, gen_random_uuid() as c2, gen_random_uuid() as c3;
+grant all on fx to public;
+
+do $$
+declare c uuid := (select curs from fx);
+begin
+  perform public.f_curs_desar(c, 'SEFED 26-27', '2026/2027', '08:00', '14:00');
+  perform public.f_curs_desar((select buit from fx), 'Curs buit', '2026/2027', '08:00', '14:00');
+  perform public.f_curs_desar((select c2 from fx), 'Curs 18 dies', '2026/2027', '08:00', '14:00');
+  perform public.f_curs_desar((select c3 from fx), 'Curs futur', '2026/2027', '08:00', '14:00');
+  perform public.f_periode_desar(null, c, 'Curs regular', '2026-09-08', '2027-06-22');
+end $$;
+
+do $$
+declare c uuid := (select curs from fx);
+begin
+  perform public.f_festiu_desar(array[c], '2026-09-11', 'Diada', 'festiu');
+  perform public.f_festiu_desar(array[c], '2026-10-12', 'Festa de la Hispanitat', 'festiu');
+  perform public.f_festiu_desar(array[c], '2026-12-07', 'Pont', 'no_lectiu');
+  perform public.f_excepcio_desar(c, '2026-11-27', 'horari_especial', '09:00', '13:30', 'Visita tècnica');
+  perform public.f_excepcio_desar(c, '2026-11-28', 'lectiu_extra');
+  perform public.f_periode_desar(null, (select c2 from fx), 'Novembre', '2026-11-02', '2026-11-25');
+  perform public.f_periode_desar(null, (select c3 from fx), 'Futur', '2027-01-01', '2027-03-01');
+end $$;
+
+-- ---------------------------------------------------------------------
+-- C. Calendari
+-- ---------------------------------------------------------------------
+do $$
+declare c uuid := (select curs from fx); r record;
+begin
+  select * into r from interna.calendari_dia(c, '2026-11-23');
+  assert r.lectiu and r.tipus = 'lectiu' and r.hora_inici = '08:00' and r.hora_fi = '14:00' and r.minuts_esperats = 360, 'TC1';
+  raise notice 'OK TC1';
+  select * into r from interna.calendari_dia(c, '2026-11-21');
+  assert not r.lectiu and r.tipus = 'cap_de_setmana', 'TC2'; raise notice 'OK TC2';
+  select * into r from interna.calendari_dia(c, '2026-09-11');
+  assert not r.lectiu and r.tipus = 'festiu' and r.minuts_esperats = 0, 'TC3'; raise notice 'OK TC3';
+  select * into r from interna.calendari_dia(c, '2026-12-07');
+  assert not r.lectiu and r.tipus = 'no_lectiu', 'TC4'; raise notice 'OK TC4';
+  select * into r from interna.calendari_dia(c, '2026-11-27');
+  assert r.lectiu and r.tipus = 'horari_especial' and r.hora_inici = '09:00' and r.minuts_esperats = 270, 'TC5'; raise notice 'OK TC5';
+  select * into r from interna.calendari_dia(c, '2026-11-28');
+  assert r.lectiu and r.tipus = 'lectiu_extra' and r.minuts_esperats = 360, 'TC6'; raise notice 'OK TC6';
+  select * into r from interna.calendari_dia(c, '2026-09-07');
+  assert not r.lectiu and r.tipus = 'fora_periode', 'TC7'; raise notice 'OK TC7';
+  select * into r from interna.calendari_dia(c, '2027-06-23');
+  assert not r.lectiu and r.tipus = 'fora_periode', 'TC8'; raise notice 'OK TC8';
+end $$;
+
+do $$
+declare v_c uuid := gen_random_uuid(); r record;
+begin
+  perform public.f_curs_desar(v_c, 'Curs dl-dc', '2026/2027', '16:00', '20:00');
+  perform public.f_periode_desar(null, v_c, 'Dl i Dc', '2026-09-08', '2027-06-22', array[1,3]::smallint[]);
+  select * into r from interna.calendari_dia(v_c, '2026-11-24');   -- dimarts
+  assert not r.lectiu, 'TC9 dimarts no lectiu';
+  select * into r from interna.calendari_dia(v_c, '2026-11-25');   -- dimecres
+  assert r.lectiu and r.hora_inici = '16:00', 'TC9 dimecres lectiu';
+  raise notice 'OK TC9';
+  begin
+    perform public.f_periode_desar(null, v_c, 'Solapat', '2026-10-01', '2026-10-31', array[3]::smallint[]);
+    raise exception 'FALLA TC10';
+  exception when raise_exception then assert sqlerrm like 'El període se solapa%', 'TC10: ' || sqlerrm; end;
+  perform public.f_periode_desar(null, v_c, 'No solapat (dies distints)', '2026-10-01', '2026-10-31', array[2]::smallint[]);
+  raise notice 'OK TC10';
+  begin
+    perform public.f_excepcio_desar((select curs from fx), '2026-10-12', 'lectiu_extra');
+    raise exception 'FALLA TC11';
+  exception when raise_exception then assert sqlerrm like '%ja és un festiu%', 'TC11: ' || sqlerrm; end;
+  raise notice 'OK TC11';
+  begin
+    perform public.f_excepcio_desar((select curs from fx), '2026-11-30', 'horari_especial', '10:00', '10:00');
+    raise exception 'FALLA TC12';
+  exception when raise_exception then assert sqlerrm like 'Un horari especial%', 'TC12: ' || sqlerrm; end;
+  raise notice 'OK TC12';
+  select * into r from interna.calendari_dia((select buit from fx), '2026-11-23');
+  assert not r.lectiu and r.tipus = 'sense_calendari', 'TC13'; raise notice 'OK TC13';
+end $$;
+
+-- ---------------------------------------------------------------------
+-- A. Seqüència de marcatges
+-- ---------------------------------------------------------------------
+do $$
+declare
+  c uuid := (select curs from fx); a1 uuid; a2 uuid; a3 uuid; a4 uuid; a5 uuid; r jsonb; v_porta text;
+begin
+  select token_porta into v_porta from public.config where id = 1;
+  a1 := pg_temp.alumne('Anna Puig', c);
+  a2 := pg_temp.alumne('Bernat Roca', c);
+  a3 := pg_temp.alumne('Carla Soler', c);
+  a4 := pg_temp.alumne('Dídac Vila', c);
+  a5 := pg_temp.alumne('Elna Baixa', c);
+
+  perform pg_temp.ara('2026-11-23 08:00:00+01');
+  r := public.alumne_vincular(v_porta, 'ANNA  puig', '9999', pg_temp.dev(1));
+  assert r->>'codi' = 'CREDENCIALS', 'PIN incorrecte -> credencials: ' || r::text;
+  r := public.alumne_vincular(v_porta, 'anna puig', '4321', pg_temp.dev(1), 'Pixel 8');
+  assert (r->>'ok')::boolean and r->>'nom' = 'Anna Puig', 'vincular Anna: ' || r::text;
+  r := public.alumne_vincular(v_porta, 'Bernat Roca', '4321', pg_temp.dev(2));  assert (r->>'ok')::boolean;
+  r := public.alumne_vincular(v_porta, 'Carla Soler', '4321', pg_temp.dev(3));  assert (r->>'ok')::boolean;
+  r := public.alumne_vincular(v_porta, 'Dídac Vila', '4321', pg_temp.dev(4));   assert (r->>'ok')::boolean;
+  raise notice 'OK VINC1 (vinculació amb PIN, nom sense accents/majúscules)';
+  r := public.alumne_vincular(v_porta, 'Anna Puig', '4321', pg_temp.dev(2));
+  assert r->>'codi' = 'DISPOSITIU_EN_US', 'navegador ja vinculat a un altre alumne: ' || r::text;
+  raise notice 'OK VINC2';
+
+  -- TS1
+  perform pg_temp.ara('2026-11-23 08:05:00+01');
+  r := public.alumne_fitxar(pg_temp.auth_m(1) || '{"timestamp":"2020-01-01T00:00:00Z"}', 'ENTRADA');
+  assert (r->>'ok')::boolean and r->>'hora' = '08:05', 'TS1 ' || r::text;
+  assert (select moment from public.fitxatges where alumne_id = a1) = '2026-11-23 08:05:00+01'::timestamptz, 'TS13 el servidor fixa l''hora';
+  raise notice 'OK TS1, TS13';
+  -- TS5 antirebot
+  perform pg_temp.ara('2026-11-23 08:05:20+01');
+  r := public.alumne_fitxar(pg_temp.auth_m(1), 'SORTIDA');
+  assert r->>'codi' = 'ANTIREBOT', 'TS5 ' || r::text; raise notice 'OK TS5';
+  -- TS3
+  perform pg_temp.ara('2026-11-23 09:00:00+01');
+  r := public.alumne_fitxar(pg_temp.auth_m(1), 'ENTRADA');
+  assert r->>'codi' = 'JA_DINS', 'TS3 ' || r::text; raise notice 'OK TS3';
+  -- TS4
+  perform pg_temp.ara('2026-11-23 11:00:00+01'); r := public.alumne_fitxar(pg_temp.auth_m(1), 'SORTIDA'); assert (r->>'ok')::boolean, 'TS4a';
+  perform pg_temp.ara('2026-11-23 11:30:00+01'); r := public.alumne_fitxar(pg_temp.auth_m(1), 'ENTRADA'); assert (r->>'ok')::boolean, 'TS4b';
+  perform pg_temp.ara('2026-11-23 14:00:00+01'); r := public.alumne_fitxar(pg_temp.auth_m(1), 'SORTIDA'); assert (r->>'ok')::boolean, 'TS4c';
+  assert (select count(*) from public.fitxatges where alumne_id = a1) = 4, 'TS4 4 marques'; raise notice 'OK TS4';
+  -- TS2
+  perform pg_temp.ara('2026-11-23 09:00:00+01');
+  r := public.alumne_fitxar(pg_temp.auth_m(2), 'SORTIDA');
+  assert r->>'codi' = 'SENSE_ENTRADA', 'TS2 ' || r::text; raise notice 'OK TS2';
+  -- TS9
+  perform pg_temp.ara('2026-11-23 14:10:00+01');
+  r := public.alumne_fitxar(pg_temp.auth_m(2), 'ENTRADA');
+  assert r->>'codi' = 'ENTRADA_TARD', 'TS9 ' || r::text; raise notice 'OK TS9';
+  -- TS14 (sense recorts: hora real)
+  perform pg_temp.ara('2026-11-23 06:10:00+01');
+  r := public.alumne_fitxar(pg_temp.auth_m(2), 'ENTRADA');
+  assert (r->>'ok')::boolean and (select moment from public.fitxatges where alumne_id = a2) = '2026-11-23 06:10:00+01'::timestamptz, 'TS14 ' || r::text;
+  raise notice 'OK TS14';
+  -- TS6, TS7
+  perform pg_temp.ara('2026-11-21 09:00:00+01');
+  r := public.alumne_fitxar(pg_temp.auth_m(3), 'ENTRADA'); assert r->>'codi' = 'NO_LECTIU', 'TS6 ' || r::text; raise notice 'OK TS6';
+  perform pg_temp.ara('2026-09-11 09:00:00+02');
+  r := public.alumne_fitxar(pg_temp.auth_m(3), 'ENTRADA'); assert r->>'codi' = 'NO_LECTIU', 'TS7 ' || r::text; raise notice 'OK TS7';
+  -- TS10: entrada sense sortida dimarts; dimecres es pot tornar a entrar
+  perform pg_temp.ara('2026-11-24 08:00:00+01'); r := public.alumne_fitxar(pg_temp.auth_m(3), 'ENTRADA'); assert (r->>'ok')::boolean, 'TS10a';
+  perform pg_temp.ara('2026-11-25 08:00:00+01'); r := public.alumne_fitxar(pg_temp.auth_m(3), 'ENTRADA'); assert (r->>'ok')::boolean, 'TS10b ' || r::text;
+  r := public.alumne_estat(pg_temp.auth_m(3));
+  assert r->'sense_sortida_dies' = '["2026-11-24"]'::jsonb, 'TS10 dia sense sortida: ' || r::text; raise notice 'OK TS10';
+  -- TS11
+  perform pg_temp.marca(a4, 'ENTRADA', '2026-11-24 08:00:00+01');
+  perform pg_temp.ara('2026-11-25 09:00:00+01');
+  r := public.alumne_fitxar(pg_temp.auth_m(4), 'SORTIDA'); assert r->>'codi' = 'SENSE_ENTRADA', 'TS11 ' || r::text; raise notice 'OK TS11';
+  -- TS8 baixa
+  update public.alumnes set estat = 'baixa' where id = a5;
+  r := public.alumne_vincular(v_porta, 'Elna Baixa', '4321', pg_temp.dev(5));
+  assert r->>'codi' = 'CREDENCIALS', 'TS8 ' || r::text;
+  update public.alumnes set estat = 'baixa' where id = a4;
+  r := public.alumne_fitxar(pg_temp.auth_m(4), 'ENTRADA'); assert r->>'codi' = 'NO_VINCULAT', 'TS8b ' || r::text; raise notice 'OK TS8';
+  update public.alumnes set estat = 'actiu' where id = a4;
+  -- QR regenerat
+  r := public.alumne_fitxar(jsonb_build_object('canal','mobil','token','caducat','dispositiu',pg_temp.dev(1)), 'ENTRADA');
+  assert r->>'codi' = 'QR_CADUCAT', 'QR'; raise notice 'OK QR1';
+end $$;
+
+-- TS12: homònims en la importació
+do $$
+declare r jsonb;
+begin
+  r := public.f_alumnes_importar((select curs from fx), E'Eva Martí\nEva  MARTI\n\nPau Gil');
+  assert jsonb_array_length(r->'creats') = 2 and jsonb_array_length(r->'rebutjats') = 1, 'TS12 ' || r::text;
+  assert (r->'creats'->0->>'pin') ~ '^\d{4}$', 'PIN de 4 xifres';
+  assert not exists (select 1 from public.alumne_pin where pin_hash ~ '^\d{4}$'), 'PIN no es guarda en clar';
+  raise notice 'OK TS12';
+end $$;
+
+-- ---------------------------------------------------------------------
+-- Bloqueig de PIN, dispositius i canal PC
+-- ---------------------------------------------------------------------
+do $$
+declare c uuid := (select curs from fx); v_porta text; r jsonb; i int; v_pc text; a uuid;
+begin
+  select token_porta, token_pc into v_porta, v_pc from public.config where id = 1;
+  a := pg_temp.alumne('Fina Bloc', c);
+  perform pg_temp.ara('2026-11-23 10:00:00+01');
+  for i in 1..5 loop
+    r := public.alumne_vincular(v_porta, 'Fina Bloc', '0000', pg_temp.dev(6));
+    assert r->>'codi' = 'CREDENCIALS', 'intent ' || i;
+  end loop;
+  r := public.alumne_vincular(v_porta, 'Fina Bloc', '4321', pg_temp.dev(6));
+  assert r->>'codi' = 'BLOQUEJAT', 'PIN1 bloqueig persistit: ' || r::text;
+  perform pg_temp.ara('2026-11-23 10:16:00+01');
+  r := public.alumne_vincular(v_porta, 'Fina Bloc', '4321', pg_temp.dev(6));
+  assert (r->>'ok')::boolean, 'PIN1 desbloqueig als 15 min: ' || r::text;
+  raise notice 'OK PIN1';
+
+  -- 3r dispositiu substitueix el menys usat; hi ha esdeveniments
+  perform pg_temp.ara('2026-11-23 10:20:00+01');
+  r := public.alumne_vincular(v_porta, 'Fina Bloc', '4321', pg_temp.dev(7)); assert (r->>'ok')::boolean;
+  perform pg_temp.ara('2026-11-23 10:25:00+01');
+  r := public.alumne_vincular(v_porta, 'Fina Bloc', '4321', pg_temp.dev(8)); assert (r->>'ok')::boolean;
+  assert (select count(*) from public.dispositius where alumne_id = a and estat = 'actiu') = 2, 'DISP1 màxim 2';
+  assert exists (select 1 from public.dispositiu_events where alumne_id = a and event = 'substituit'), 'DISP1 esdeveniment';
+  r := public.alumne_estat(pg_temp.auth_m(6));
+  assert r->>'codi' = 'NO_VINCULAT', 'DISP1 el primer ja no val'; raise notice 'OK DISP1';
+
+  -- Desvincular (només admin per defecte)
+  perform public.f_dispositiu_desvincular((select id from public.dispositius where alumne_id = a and estat = 'actiu' limit 1), 'prova');
+  assert (select count(*) from public.dispositius where alumne_id = a and estat = 'actiu') = 1, 'DISP2'; raise notice 'OK DISP2';
+
+  -- Canal PC
+  perform pg_temp.ara('2026-11-23 10:30:00+01');
+  r := public.alumne_estat(jsonb_build_object('canal','pc','token',v_pc,'alias','fina bloc','pin','4321'));
+  assert (r->>'ok')::boolean and r->'alumne'->>'nom' = 'Fina Bloc', 'PC1 ' || r::text;
+  r := public.alumne_fitxar(jsonb_build_object('canal','pc','token',v_pc,'alias','fina bloc','pin','4321'), 'ENTRADA');
+  assert (r->>'ok')::boolean and (select origen from public.fitxatges where alumne_id = a) = 'pc_aula', 'PC2 ' || r::text;
+  r := public.alumne_estat(jsonb_build_object('canal','pc','token',v_porta,'alias','fina bloc','pin','4321'));
+  assert r->>'codi' = 'QR_CADUCAT', 'PC3 el token de mòbil no val al PC'; raise notice 'OK PC1-3';
+end $$;
+
+-- ---------------------------------------------------------------------
+-- Codi del dia i mode xarxa
+-- ---------------------------------------------------------------------
+do $$
+declare c uuid := (select curs from fx); v_porta text; r jsonb; a uuid; v_codi text;
+begin
+  select token_porta into v_porta from public.config where id = 1;
+  a := pg_temp.alumne('Gina Codi', c);
+  perform pg_temp.ara('2026-11-26 08:00:00+01');
+  r := public.alumne_vincular(v_porta, 'Gina Codi', '4321', pg_temp.dev(9)); assert (r->>'ok')::boolean;
+  perform public.f_config_desar('{"codi_dia_actiu": true}'::jsonb);
+  r := public.alumne_fitxar(pg_temp.auth_m(9), 'ENTRADA', '0000x');
+  assert r->>'codi' = 'CODI_DIA', 'CODI1 ' || r::text;
+  v_codi := public.f_codi_dia();
+  r := public.alumne_fitxar(pg_temp.auth_m(9), 'ENTRADA', v_codi);
+  assert (r->>'ok')::boolean, 'CODI2 ' || r::text; raise notice 'OK CODI1-2';
+  perform public.f_config_desar('{"codi_dia_actiu": false}'::jsonb);
+
+  begin
+    perform public.f_config_desar('{"mode_xarxa": "bloquejar"}'::jsonb);
+    raise exception 'FALLA XARXA1';
+  exception when raise_exception then assert sqlerrm like 'Per bloquejar%', 'XARXA1 ' || sqlerrm; end;
+  perform public.f_config_desar('{"mode_xarxa": "bloquejar", "xarxes_centre": ["203.0.113.0/24"]}'::jsonb);
+  perform pg_temp.ara('2026-11-26 08:01:00+01');
+  r := public.alumne_fitxar(pg_temp.auth_m(9), 'SORTIDA');
+  assert r->>'codi' = 'FORA_XARXA', 'XARXA2 sense IP coneguda -> bloquejat: ' || r::text;
+  perform set_config('request.headers', '{"x-forwarded-for":"203.0.113.9, 10.0.0.1"}', true);
+  r := public.alumne_fitxar(pg_temp.auth_m(9), 'SORTIDA');
+  assert (r->>'ok')::boolean and (r->>'a_la_xarxa')::boolean, 'XARXA3 ' || r::text;
+  perform set_config('request.headers', '{"cf-connecting-ip":"198.51.100.7"}', true);
+  perform public.f_config_desar('{"mode_xarxa": "marcar"}'::jsonb);
+  perform pg_temp.ara('2026-11-26 08:02:00+01');
+  r := public.alumne_fitxar(pg_temp.auth_m(9), 'ENTRADA');
+  assert (r->>'ok')::boolean and (r->>'a_la_xarxa')::boolean = false, 'XARXA4 mode marcar registra fals: ' || r::text;
+  assert not exists (select 1 from information_schema.columns where table_name = 'fitxatges' and column_name ~ '(^|_)(ip|inet|adreca)(_|$)'), 'XARXA5 cap columna IP';
+  perform set_config('request.headers', '', true);
+  raise notice 'OK XARXA1-5';
+end $$;
+
+-- ---------------------------------------------------------------------
+-- B. Cómput d'hores (dies passats; "ara" = 30/11 12:00)
+-- ---------------------------------------------------------------------
+do $$
+declare
+  c uuid := (select curs from fx); a uuid := pg_temp.alumne('Hora Prova', c); r record; t jsonb;
+begin
+  perform pg_temp.ara('2026-11-30 12:00:00+01');
+  perform pg_temp.marca(a,'ENTRADA','2026-11-02 08:00+01'); perform pg_temp.marca(a,'SORTIDA','2026-11-02 14:00+01');
+  perform pg_temp.marca(a,'ENTRADA','2026-11-03 08:30+01'); perform pg_temp.marca(a,'SORTIDA','2026-11-03 13:30+01');
+  perform pg_temp.marca(a,'ENTRADA','2026-11-04 07:30+01'); perform pg_temp.marca(a,'SORTIDA','2026-11-04 14:30+01');
+  perform pg_temp.marca(a,'ENTRADA','2026-11-05 08:00+01'); perform pg_temp.marca(a,'SORTIDA','2026-11-05 12:00+01');
+  perform pg_temp.marca(a,'ENTRADA','2026-11-05 13:00+01'); perform pg_temp.marca(a,'SORTIDA','2026-11-05 14:00+01');
+  perform pg_temp.marca(a,'ENTRADA','2026-11-09 08:00+01');
+  perform pg_temp.marca(a,'ENTRADA','2026-11-10 13:00+01'); perform pg_temp.marca(a,'SORTIDA','2026-11-10 15:00+01');
+  perform pg_temp.marca(a,'ENTRADA','2026-11-27 09:00+01'); perform pg_temp.marca(a,'SORTIDA','2026-11-27 13:30+01');
+  perform pg_temp.marca(a,'ENTRADA','2026-10-12 09:00+02'); perform pg_temp.marca(a,'SORTIDA','2026-10-12 11:00+02');
+
+  select * into r from interna.resum_dies(a,'2026-11-02','2026-11-02');
+  assert r.minuts_ordinaris = 360 and r.minuts_ampliats = 0 and r.saldo_minuts = 0, 'TH1'; raise notice 'OK TH1';
+  select * into r from interna.resum_dies(a,'2026-11-03','2026-11-03');
+  assert r.minuts_ordinaris = 300 and r.saldo_minuts = -60, 'TH2'; raise notice 'OK TH2';
+  select * into r from interna.resum_dies(a,'2026-11-04','2026-11-04');
+  assert r.minuts_ordinaris = 360 and r.minuts_ampliats = 60 and r.saldo_minuts = 0, 'TH3'; raise notice 'OK TH3 (ampliades no compensen)';
+  select * into r from interna.resum_dies(a,'2026-11-05','2026-11-05');
+  assert r.minuts_ordinaris = 300 and r.saldo_minuts = -60, 'TH4'; raise notice 'OK TH4';
+  select * into r from interna.resum_dies(a,'2026-11-06','2026-11-06');
+  assert r.minuts_ordinaris = 0 and r.saldo_minuts = -360 and not r.assistit, 'TH5'; raise notice 'OK TH5';
+  select * into r from interna.resum_dies(a,'2026-11-09','2026-11-09');
+  assert r.minuts_ordinaris = 0 and r.saldo_minuts = -360 and r.assistit and r.sense_sortida, 'TH6'; raise notice 'OK TH6';
+  select * into r from interna.resum_dies(a,'2026-11-10','2026-11-10');
+  assert r.minuts_ordinaris = 60 and r.minuts_ampliats = 60 and r.saldo_minuts = -300, 'TH8'; raise notice 'OK TH8';
+  select * into r from interna.resum_dies(a,'2026-11-27','2026-11-27');
+  assert r.minuts_ordinaris = 270 and r.minuts_esperats = 270 and r.saldo_minuts = 0, 'TH9'; raise notice 'OK TH9';
+  select * into r from interna.resum_dies(a,'2026-10-12','2026-10-12');
+  assert not r.lectiu and r.minuts_ordinaris = 0 and r.minuts_ampliats = 120 and not r.assistit and r.saldo_minuts is null, 'TH10';
+  raise notice 'OK TH10';
+  t := interna.resum_totals(a, '2026-11-02', '2026-11-10');
+  assert (t->>'dies_sense_sortida')::int = 1 and (t->>'minuts_ampliats')::int = 120, 'totals: ' || t::text;
+end $$;
+
+do $$
+declare c uuid := (select curs from fx); a uuid := pg_temp.alumne('Marca Mitjanit', c); r record;
+begin
+  perform pg_temp.ara('2026-11-30 12:00:00+01');
+  -- 2026-11-24T23:30Z = 00:30 del dimecres 25/11 a Madrid
+  perform pg_temp.marca(a, 'ENTRADA', '2026-11-24T23:30:00Z');
+  assert (select dia from public.fitxatges where alumne_id = a) = '2026-11-25', 'TH11';
+  raise notice 'OK TH11 (dia = dia natural de Madrid, no UTC)';
+end $$;
+
+do $$
+declare a uuid := pg_temp.alumne('Hora Avui', (select curs from fx)); r record; t jsonb;
+begin
+  perform pg_temp.ara('2026-11-30 11:00:00+01');
+  perform pg_temp.marca(a, 'ENTRADA', '2026-11-30 09:00+01');
+  select * into r from interna.resum_dies(a, '2026-11-30', '2026-11-30');
+  assert r.en_curs and not r.tancat and r.minuts_ordinaris = 120 and r.saldo_minuts is null and not r.sense_sortida, 'TH7';
+  t := interna.resum_totals(a, '2026-11-30', '2026-11-30');
+  assert (t->>'dies_lectius')::int = 0, 'TH7 avui obert no suma esperat';
+  perform pg_temp.ara('2026-11-30 14:30:00+01');
+  select * into r from interna.resum_dies(a, '2026-11-30', '2026-11-30');
+  assert r.tancat and r.minuts_ordinaris = 300 and r.en_curs, 'TH7b jornada acabada, encara en curs';
+  perform pg_temp.ara('2026-12-01 09:00:00+01');
+  select * into r from interna.resum_dies(a, '2026-11-30', '2026-11-30');
+  assert r.sense_sortida and r.minuts_ordinaris = 0 and r.assistit, 'TH7c endemà: sense sortida, 0 minuts';
+  raise notice 'OK TH7';
+end $$;
+
+do $$
+declare c2 uuid := (select c2 from fx); a uuid := pg_temp.alumne('Assist Prova', c2); d date; t jsonb; i int := 0; r jsonb;
+begin
+  perform pg_temp.ara('2026-11-26 12:00:00+01');
+  for d in select g::date from generate_series('2026-11-02'::date, '2026-11-25'::date, '1 day') g where extract(isodow from g) < 6 loop
+    i := i + 1;
+    if i <= 15 then
+      perform pg_temp.marca(a,'ENTRADA',(d::text || ' 08:00+01')); perform pg_temp.marca(a,'SORTIDA',(d::text || ' 14:00+01'));
+    end if;
+  end loop;
+end $$;
+
+do $$
+declare c2 uuid := (select c2 from fx); a uuid := (select id from public.alumnes where nom = 'Assist Prova'); t jsonb;
+begin
+  perform pg_temp.ara('2026-11-26 12:00:00+01');
+  t := interna.resum_totals(a);
+  assert (t->>'dies_lectius')::int = 18 and (t->>'dies_assistits')::int = 15 and (t->>'faltes')::int = 3
+     and (t->>'pct_assistencia')::int = 83, 'TH12 ' || t::text;
+  -- Aviso en un dels dies de falta: es mostra a part, no canvia res més
+  insert into public.avisos (alumne_id, data, categoria) values (a, '2026-11-23', 'absencia_justificada');
+  t := interna.resum_totals(a);
+  assert (t->>'faltes')::int = 3 and (t->>'faltes_avisades')::int = 1 and (t->>'faltes_sense_avis')::int = 2
+     and (t->>'minuts_esperats')::int = 18*360, 'D3 avís només s''anota: ' || t::text;
+  raise notice 'OK TH12, D3';
+  t := interna.resum_totals(pg_temp.alumne('Futur Prova', (select c3 from fx)));
+  assert (t->>'pct_assistencia')::int = 100 and (t->>'dies_lectius')::int = 0, 'TH13 ' || t::text; raise notice 'OK TH13';
+end $$;
+
+-- ---------------------------------------------------------------------
+-- Correccions del formador (D-1..D-4) i avisos
+-- ---------------------------------------------------------------------
+do $$
+declare a uuid := (select id from public.alumnes where nom = 'Hora Prova'); v_id bigint; r record; v_av uuid;
+begin
+  perform pg_temp.ara('2026-11-30 12:00:00+01');
+  begin
+    perform public.f_fitxatge_crear(a, 'SORTIDA', '2026-11-06 12:00+01', 'prova');
+    raise exception 'FALLA TH14';
+  exception when raise_exception then assert sqlerrm like '%ha de ser una entrada%', 'TH14 ' || sqlerrm; end;
+  raise notice 'OK TH14';
+  -- Tancar el "sense sortida" del 09/11
+  v_id := public.f_fitxatge_crear(a, 'SORTIDA', '2026-11-09 14:00+01', 'Oblit de sortida confirmat');
+  select * into r from interna.resum_dies(a, '2026-11-09', '2026-11-09');
+  assert r.minuts_ordinaris = 360 and not r.sense_sortida and r.saldo_minuts = 0, 'D-4 correcció';
+  assert (select count(*) from public.fitxatges where id = v_id and origen = 'formador' and creat_per is not null) = 1, 'origen formador';
+  assert exists (select 1 from public.auditoria where taula = 'fitxatges' and accio = 'INSERT' and usuari_email = 'o.vega.gonzalez@elprat.cat'), 'auditoria';
+  begin
+    perform public.f_fitxatge_crear(a, 'SORTIDA', '2026-11-09 15:00+01', 'x');
+    raise exception 'FALLA alternança';
+  exception when raise_exception then assert sqlerrm like '%alternar%' or sqlerrm like 'Cal indicar%', 'alternança ' || sqlerrm; end;
+  perform public.f_fitxatge_anular(v_id, 'Error de càrrega');
+  select * into r from interna.resum_dies(a, '2026-11-09', '2026-11-09');
+  assert r.sense_sortida, 'anul·lar torna a deixar sense sortida';
+  assert (select anulat from public.fitxatges where id = v_id), 'anulació lògica (no s''esborra)';
+  raise notice 'OK D-4, auditoria';
+
+  -- Avisos
+  declare v_porta text; rr jsonb; b uuid;
+  begin
+    select token_porta into v_porta from public.config where id = 1;
+    b := (select id from public.alumnes where nom = 'Carla Soler');
+    perform pg_temp.ara('2026-11-26 09:00:00+01');
+    rr := public.alumne_avis_crear(pg_temp.auth_m(3), '2026-11-24', 'oblit_marcatge', 'Vaig oblidar marcar la sortida', 'SORTIDA', '14:00');
+    assert (rr->>'ok')::boolean, 'AV1 ' || rr::text; v_av := (rr->>'id')::uuid;
+    rr := public.alumne_avis_crear(pg_temp.auth_m(3), '2026-11-24', 'altres', repeat('x', 121));
+    assert rr->>'codi' = 'COMENTARI', 'AV2 ' || rr::text;
+    rr := public.alumne_avis_crear(pg_temp.auth_m(3), '2026-11-24', 'malaltia', 'x');
+    assert rr->>'codi' = 'CATEGORIA', 'AV3 categories tancades ' || rr::text;
+    rr := public.alumne_avis_crear(pg_temp.auth_m(3), '2026-10-01', 'altres', 'x');
+    assert rr->>'codi' = 'DATA', 'AV4 data fora de rang ' || rr::text;
+    perform public.f_avis_revisar(v_av, 'Corregit. Gràcies.');
+    rr := public.alumne_avisos(pg_temp.auth_m(3));
+    assert rr->'avisos'->0->>'nota_formador' = 'Corregit. Gràcies.' and rr->'avisos'->0->>'estat' = 'revisat', 'AV5 ' || rr::text;
+    rr := public.alumne_avis_cancelar(pg_temp.auth_m(3), v_av);
+    assert rr->>'codi' = 'NO_TROBAT', 'AV6 no es cancel·la un avís revisat';
+    -- La marca s'hi enllaça
+    v_id := public.f_fitxatge_crear(b, 'SORTIDA', '2026-11-24 14:00+01', 'Segons avís de l''alumna', v_av);
+    assert (select avis_id from public.fitxatges where id = v_id) = v_av, 'AV7';
+    assert not (interna.sense_sortida_dies(b) ? '2026-11-24'), 'AV7 el dia 24 queda resolt (el 25 continua pendent)';
+    raise notice 'OK AV1-7';
+  end;
+end $$;
+
+do $$
+declare t jsonb; r record;
+begin
+  -- Llistes del formador
+  assert (select count(*) from public.f_sense_sortida((select curs from fx))) >= 1, 'LLISTA sense sortida';
+  assert (select count(*) from public.f_avui((select curs from fx))) >= 5, 'LLISTA avui';
+  t := public.f_resum_alumne((select id from public.alumnes where nom = 'Hora Prova'), '2026-11-01', '2026-11-30');
+  assert jsonb_typeof(t->'dies') = 'array' and (t->'totals'->>'dies_lectius')::int > 0, 'f_resum_alumne';
+  assert (select count(*) from public.f_calendari_mes((select curs from fx), 2026, 11)) = 30, 'f_calendari_mes';
+  assert (select count(*) from public.f_resum_curs((select curs from fx))) >= 5, 'f_resum_curs';
+  raise notice 'OK LLISTES';
+end $$;
+
+-- ---------------------------------------------------------------------
+-- SEC. Seguretat per rol (requereix els rols anon/authenticated)
+-- ---------------------------------------------------------------------
+do $$
+declare r jsonb;
+begin
+  execute 'set local role anon';
+  begin perform count(*) from public.fitxatges; raise exception 'FALLA SEC1';
+  exception when insufficient_privilege then null; end;
+  begin perform count(*) from public.alumne_pin; raise exception 'FALLA SEC2';
+  exception when insufficient_privilege then null; end;
+  begin perform count(*) from public.config; raise exception 'FALLA SEC3';
+  exception when insufficient_privilege then null; end;
+  begin perform public.f_avui(gen_random_uuid()); raise exception 'FALLA SEC4';
+  exception when insufficient_privilege then null; end;
+  begin perform interna.resum_dies(gen_random_uuid()); raise exception 'FALLA SEC5';
+  exception when insufficient_privilege then null; end;
+  r := public.config_publica();
+  assert r ? 'nom_centre' and not (r ? 'token_porta'), 'SEC6 config pública sense secrets';
+  r := public.alumne_estat('{"canal":"mobil","token":"x"}'::jsonb);
+  assert r->>'codi' = 'QR_CADUCAT', 'SEC7 anon pot cridar la RPC d''alumne';
+  execute 'reset role';
+  raise notice 'OK SEC1-7 (anon)';
+end $$;
+
+do $$
+begin
+  execute 'set local role authenticated';
+  -- formador autenticat: lectura per RLS sí, pin no, auditoria sí (és admin)
+  perform count(*) from public.fitxatges;
+  begin perform count(*) from public.alumne_pin; raise exception 'FALLA SEC8';
+  exception when insufficient_privilege then null; end;
+  begin perform pin_hash from public.alumnes; raise exception 'FALLA SEC9';
+  exception when undefined_column or insufficient_privilege then null; end;
+  begin insert into public.fitxatges (alumne_id, tipus, moment, origen) values (gen_random_uuid(),'ENTRADA',now(),'mobil'); raise exception 'FALLA SEC10';
+  exception when insufficient_privilege then null; end;
+  perform public.f_sessio();
+  execute 'reset role';
+  -- sense sessió (cap uid) un authenticated no veu res ni pot escriure
+  perform set_config('request.jwt.claim.sub', '', true);
+  perform set_config('request.jwt.claims', '', true);
+  execute 'set local role authenticated';
+  assert (select count(*) from public.fitxatges) = 0, 'SEC11 RLS sense formador';
+  begin perform public.f_avui(gen_random_uuid()); raise exception 'FALLA SEC12';
+  exception when sqlstate '42501' then null; end;
+  execute 'reset role';
+  raise notice 'OK SEC8-12 (authenticated)';
+end $$;
+
+do $$ begin raise exception 'TOTES LES PROVES HAN PASSAT (tot revertit)'; end $$;
