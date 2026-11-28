@@ -1,6 +1,7 @@
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import Inici from './alumne/Inici'
-import Entrada from './alumne/Entrada'
+import Mobil from './alumne/Mobil'
+import Pc from './alumne/Pc'
 import Login from './formador/Login'
 import Kit from './Kit'
 
@@ -10,8 +11,8 @@ export default function App() {
     <HashRouter>
       <Routes>
         <Route path="/" element={<Inici />} />
-        <Route path="/q/:tokenPorta" element={<Entrada />} />
-        <Route path="/pc/:tokenPc" element={<Entrada />} />
+        <Route path="/q/:tokenPorta" element={<Mobil />} />
+        <Route path="/pc/:tokenPc" element={<Pc />} />
         <Route path="/formador/*" element={<Login />} />
         <Route path="/kit" element={<Kit />} />
         <Route path="*" element={<Navigate to="/" replace />} />
