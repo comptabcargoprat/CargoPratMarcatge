@@ -76,6 +76,8 @@ export const ca = {
     avisSalut: 'No hi escriguis dades de salut.',
     avisMarca: 'Què vas oblidar?',
     avisHora: 'Hora aproximada',
+    hores: 'Hora',
+    minuts: 'Minuts',
     avisFalta: 'Indica el tipus de marca i l\'hora aproximada.',
     avisEnvia: 'Envia l\'avís',
     avisFet: 'Avís enviat',
