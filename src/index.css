@@ -80,6 +80,12 @@ body { margin: 0; font-family: var(--font-sans); font-size: 15px; line-height: 1
 :where(a, button, input, select, textarea, [tabindex]):focus-visible {
   outline: 3px solid var(--color-marca); outline-offset: 2px; border-radius: 6px;
 }
+/* Camps de data i hora: el mòbil els dibuixa amb una amplada pròpia i es surten del marc */
+input[type="date"], input[type="time"] {
+  display: block; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box;
+  -webkit-appearance: none; appearance: none; text-align: left;
+}
+input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-date-and-time-value { text-align: left; min-width: 0; }
 .hora { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 
 @media (prefers-reduced-motion: reduce) {
