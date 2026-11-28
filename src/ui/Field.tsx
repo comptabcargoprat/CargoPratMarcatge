@@ -6,7 +6,7 @@ export function Field({ etiqueta, ajuda, error, className = '', ...rest }: Props
   const id = useId()
   const descr = error ? `${id}-e` : ajuda ? `${id}-a` : undefined
   return (
-    <div className={className}>
+    <div className={`min-w-0 ${className}`}>
       <label htmlFor={id} className="mb-1 block text-[15px] font-semibold">{etiqueta}</label>
       <input
         id={id}
