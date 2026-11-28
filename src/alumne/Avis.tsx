@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ca } from '../i18n/ca'
 import { configPublica, rpcAlumne, type ConfigPublica } from '../lib/api'
 import { data as formataData } from '../lib/format'
-import { Button, Card, Field, Icona } from '../ui'
+import { Button, Card, Icona, Select } from '../ui'
 import { CODIS_PERDUT, sumaDies, type CtxSessio, type Estat, type PreAvis } from './tipus'
 
 const CATEGORIES = ['oblit_marcatge', 'absencia_justificada', 'retard', 'sortida_anticipada', 'gestio_oficial', 'altres']
@@ -16,7 +16,9 @@ export default function Avis({ ctx, estat, pre, onEnrere }: { ctx: CtxSessio; es
   const [dia, setDia] = useState(avui)
   const [cat, setCat] = useState(pre.categoria ?? '')
   const [marca, setMarca] = useState<'ENTRADA' | 'SORTIDA' | ''>(pre.marca ?? '')
-  const [hora, setHora] = useState('')
+  const [hh, setHh] = useState('')
+  const [mm, setMm] = useState('')
+  const hora = hh && mm ? `${hh}:${mm}` : ''
   const [com, setCom] = useState('')
   const [err, setErr] = useState('')
   const [carregant, setCarregant] = useState(false)
@@ -29,6 +31,9 @@ export default function Avis({ ctx, estat, pre, onEnrere }: { ctx: CtxSessio; es
   const min = sumaDies(avui, -cfg.avis_dies_enrere)
   const max = sumaDies(avui, cfg.avis_dies_endavant)
   const oblit = cat === 'oblit_marcatge'
+  const dies: string[] = []
+  for (let d = min; d <= max; d = sumaDies(d, 1)) dies.push(d)
+  const p2 = (n: number) => String(n).padStart(2, '0')
 
   const envia = async () => {
     setErr('')
@@ -67,12 +72,11 @@ export default function Avis({ ctx, estat, pre, onEnrere }: { ctx: CtxSessio; es
       <h1 className="text-2xl font-bold">{ca.alumne.avisTitol}</h1>
       <p className="text-text2">{ca.alumne.avisIntro}</p>
       <Card className="flex flex-col gap-4">
-        <Field
-          etiqueta={ca.alumne.avisData}
-          ajuda={ca.alumne.avisRang(formataData(min), formataData(max))}
-          type="date" value={dia} min={min} max={max}
-          onChange={(e) => setDia(e.target.value)}
-        />
+        <Select etiqueta={ca.alumne.avisData} ajuda={ca.alumne.avisRang(formataData(min), formataData(max))} value={dia} onChange={(e) => setDia(e.target.value)}>
+          {dies.map((d) => (
+            <option key={d} value={d}>{formataData(d)}{d === avui ? ` · ${ca.alumne.avui}` : ''}</option>
+          ))}
+        </Select>
 
         <fieldset>
           <legend className="mb-1 text-[15px] font-semibold">{ca.alumne.avisCategoria}</legend>
@@ -99,7 +103,19 @@ export default function Avis({ ctx, estat, pre, onEnrere }: { ctx: CtxSessio; es
                 ))}
               </div>
             </fieldset>
-            <Field etiqueta={ca.alumne.avisHora} type="time" value={hora} onChange={(e) => setHora(e.target.value)} />
+            <fieldset>
+              <legend className="mb-1 text-[15px] font-semibold">{ca.alumne.avisHora}</legend>
+              <div className="grid grid-cols-2 gap-2">
+                <Select aria-label={ca.alumne.hores} value={hh} onChange={(e) => setHh(e.target.value)}>
+                  <option value="">{ca.alumne.hores}</option>
+                  {Array.from({ length: 24 }, (_, i) => <option key={i} value={p2(i)}>{p2(i)}</option>)}
+                </Select>
+                <Select aria-label={ca.alumne.minuts} value={mm} onChange={(e) => setMm(e.target.value)}>
+                  <option value="">{ca.alumne.minuts}</option>
+                  {Array.from({ length: 12 }, (_, i) => <option key={i} value={p2(i * 5)}>{p2(i * 5)}</option>)}
+                </Select>
+              </div>
+            </fieldset>
           </div>
         )}
 
