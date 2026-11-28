@@ -124,6 +124,7 @@ export const ca = {
     si: 'Sí, cancel·la',
     no: 'No',
     enrere: 'Enrere',
+    enrereMenu: 'Torna al menú',
     senseConnexio: 'No s\'ha pogut comprovar l\'accés',
   },
   formador: {
