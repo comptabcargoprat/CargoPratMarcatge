@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ca } from '../i18n/ca'
 import { rpcAlumne } from '../lib/api'
 import { data as formataData, durada, saldo } from '../lib/format'
-import { Badge, Button, Card, Empty, ErrorState, Spinner, Stat, Tabs } from '../ui'
+import { Badge, Card, Empty, ErrorState, Spinner, Stat, Tabs } from '../ui'
+import { Button } from '../ui'
+import Enrere from './Enrere'
 import type { To } from '../ui/Badge'
 import { CODIS_PERDUT, type CtxSessio, type Estat } from './tipus'
 
@@ -36,6 +38,8 @@ export default function Historial({ ctx, estat, onEnrere }: { ctx: CtxSessio; es
   const [resum, setResum] = useState<{ curs: Tot; mes: Tot } | null>(null)
   const [dies, setDies] = useState<Dia[] | null>(null)
   const [err, setErr] = useState('')
+  const ctxRef = useRef(ctx)
+  ctxRef.current = ctx
 
   const [y, m] = estat.avui.dia.split('-').map(Number)
   const des = new Date(Date.UTC(y, m - 1 + off, 1)).toISOString().slice(0, 10)
@@ -43,6 +47,7 @@ export default function Historial({ ctx, estat, onEnrere }: { ctx: CtxSessio; es
   const titolMes = new Intl.DateTimeFormat('ca-ES', { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(new Date(des))
 
   const carrega = useCallback(async () => {
+    const ctx = ctxRef.current
     setErr('')
     setDies(null)
     const [r1, r2] = await Promise.all([
@@ -57,7 +62,7 @@ export default function Historial({ ctx, estat, onEnrere }: { ctx: CtxSessio; es
     }
     if (r1.ok) setResum({ curs: r1.curs, mes: r1.mes })
     if (r2.ok) setDies(r2.dies)
-  }, [ctx, des, fins])
+  }, [des, fins])
 
   useEffect(() => { void carrega() }, [carrega])
 
@@ -65,6 +70,7 @@ export default function Historial({ ctx, estat, onEnrere }: { ctx: CtxSessio; es
 
   return (
     <>
+      <Enrere onClick={onEnrere} />
       <h1 className="text-2xl font-bold">{ca.alumne.historialTitol}</h1>
       <Tabs pestanyes={[{ id: 'mes', etiqueta: ca.alumne.mes }, { id: 'curs', etiqueta: ca.alumne.curs }]} actiu={pestanya} onCanvi={(id) => setPestanya(id as 'mes' | 'curs')} />
 
@@ -125,7 +131,6 @@ export default function Historial({ ctx, estat, onEnrere }: { ctx: CtxSessio; es
           </Card>
         )
       })}
-      <Button variant="fantasma" onClick={onEnrere}>{ca.alumne.enrere}</Button>
     </>
   )
 }

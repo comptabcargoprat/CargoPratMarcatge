@@ -3,6 +3,7 @@ import { ca } from '../i18n/ca'
 import { configPublica, rpcAlumne, type ConfigPublica } from '../lib/api'
 import { data as formataData } from '../lib/format'
 import { Button, Card, Icona, Select } from '../ui'
+import Enrere from './Enrere'
 import { CODIS_PERDUT, sumaDies, type CtxSessio, type Estat, type PreAvis } from './tipus'
 
 const CATEGORIES = ['oblit_marcatge', 'absencia_justificada', 'retard', 'sortida_anticipada', 'gestio_oficial', 'altres']
@@ -69,6 +70,7 @@ export default function Avis({ ctx, estat, pre, onEnrere }: { ctx: CtxSessio; es
 
   return (
     <>
+      <Enrere onClick={onEnrere} />
       <h1 className="text-2xl font-bold">{ca.alumne.avisTitol}</h1>
       <p className="text-text2">{ca.alumne.avisIntro}</p>
       <Card className="flex flex-col gap-4">
@@ -139,7 +141,6 @@ export default function Avis({ ctx, estat, pre, onEnrere }: { ctx: CtxSessio; es
           </p>
         )}
         <Button carregant={carregant} onClick={envia}>{ca.alumne.avisEnvia}</Button>
-        <Button variant="fantasma" onClick={onEnrere}>{ca.alumne.enrere}</Button>
       </Card>
     </>
   )

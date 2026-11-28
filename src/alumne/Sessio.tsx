@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { ca } from '../i18n/ca'
 import { rpcAlumne, type AuthAlumne } from '../lib/api'
 import Pagina from './Pagina'
@@ -27,7 +27,7 @@ export default function Sessio({
     else if (CODIS_PERDUT.includes(r.codi)) onPerdut(r.codi, r.missatge)
   }, [auth, onPerdut])
 
-  const ctx = { auth, onPerdut }
+  const ctx = useMemo(() => ({ auth, onPerdut }), [auth, onPerdut])
   const torna = () => { setVista('menu'); void refresca() }
   const obre = (v: Vista, p: PreAvis = {}) => { setPre(p); setVista(v) }
 

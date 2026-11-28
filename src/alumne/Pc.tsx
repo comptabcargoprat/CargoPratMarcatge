@@ -40,6 +40,8 @@ export default function Pc() {
   }, [sessio, tanca])
 
   const activitat = () => { ultima.current = Date.now() }
+  const tancaManual = useCallback(() => tanca(), [tanca])
+  const perdut = useCallback((_c: string, m: string) => tanca(m), [tanca])
 
   const entra = async () => {
     setErr(''); setAvis('')
@@ -57,7 +59,7 @@ export default function Pc() {
   if (sessio) {
     return (
       <div onPointerDown={activitat} onKeyDown={activitat} onInput={activitat} onScroll={activitat}>
-        <Sessio auth={sessio.auth} estatInicial={sessio.estat} onTanca={() => tanca()} onPerdut={(_c, m) => tanca(m)} />
+        <Sessio auth={sessio.auth} estatInicial={sessio.estat} onTanca={tancaManual} onPerdut={perdut} />
         <div className="fixed inset-x-0 bottom-0 flex justify-center p-3">
           <Badge to={resta <= 10 ? 'av' : 'in'}>{ca.alumne.pcTemps(resta)}</Badge>
         </div>

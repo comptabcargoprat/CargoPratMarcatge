@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ca } from '../i18n/ca'
 import { rpcAlumne } from '../lib/api'
 import { data as formataData } from '../lib/format'
 import { Badge, Button, Card, Empty, ErrorState, Spinner } from '../ui'
+import Enrere from './Enrere'
 import { CODIS_PERDUT, type CtxSessio } from './tipus'
 
 type AvisFila = {
@@ -17,20 +18,23 @@ export default function Avisos({ ctx, onEnrere, onNou }: { ctx: CtxSessio; onEnr
   const [err, setErr] = useState('')
   const [confirma, setConfirma] = useState<string | null>(null)
   const [treballant, setTreballant] = useState(false)
+  const ctxRef = useRef(ctx)
+  ctxRef.current = ctx
 
   const carrega = useCallback(async () => {
+    const ctx = ctxRef.current
     setErr('')
     const r = await rpcAlumne<{ avisos: AvisFila[] }>('alumne_avisos', { p_auth: ctx.auth })
     if (r.ok) return setLlista(r.avisos)
     if (CODIS_PERDUT.includes(r.codi)) return ctx.onPerdut(r.codi, r.missatge)
     setErr(r.missatge)
-  }, [ctx])
+  }, [])
 
   useEffect(() => { void carrega() }, [carrega])
 
   const cancela = async (id: string) => {
     setTreballant(true)
-    const r = await rpcAlumne('alumne_avis_cancelar', { p_auth: ctx.auth, p_avis: id })
+    const r = await rpcAlumne('alumne_avis_cancelar', { p_auth: ctxRef.current.auth, p_avis: id })
     setTreballant(false)
     setConfirma(null)
     if (!r.ok) setErr(r.missatge)
@@ -39,6 +43,7 @@ export default function Avisos({ ctx, onEnrere, onNou }: { ctx: CtxSessio; onEnr
 
   return (
     <>
+      <Enrere onClick={onEnrere} />
       <h1 className="text-2xl font-bold">{ca.alumne.avisosTitol}</h1>
       {err && <ErrorState titol={err} onReintenta={carrega} />}
       {!llista && !err && <Spinner />}
@@ -73,7 +78,6 @@ export default function Avisos({ ctx, onEnrere, onNou }: { ctx: CtxSessio; onEnr
             ))}
         </Card>
       ))}
-      <Button variant="fantasma" onClick={onEnrere}>{ca.alumne.enrere}</Button>
     </>
   )
 }
