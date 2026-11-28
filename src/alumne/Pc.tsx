@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { ca } from '../i18n/ca'
 import { rpcAlumne, type AuthAlumne } from '../lib/api'
-import { Badge, Button, Card, Field, Icona } from '../ui'
+import { Button, Card, Field, Icona } from '../ui'
 import Pagina from './Pagina'
 import Sessio from './Sessio'
 import type { Estat } from './tipus'
@@ -58,10 +58,15 @@ export default function Pc() {
 
   if (sessio) {
     return (
-      <div onPointerDown={activitat} onKeyDown={activitat} onInput={activitat} onScroll={activitat}>
+      <div className="pb-16" onPointerDown={activitat} onKeyDown={activitat} onInput={activitat} onScroll={activitat}>
         <Sessio auth={sessio.auth} estatInicial={sessio.estat} onTanca={tancaManual} onPerdut={perdut} />
-        <div className="fixed inset-x-0 bottom-0 flex justify-center p-3">
-          <Badge to={resta <= 10 ? 'av' : 'in'}>{ca.alumne.pcTemps(resta)}</Badge>
+        <div
+          role="timer"
+          style={{ minHeight: 0 }}
+          className={`tema-fosc fixed inset-x-0 bottom-0 z-10 flex items-center justify-center gap-2 border-t-2 px-4 py-3 text-lg font-bold ${resta <= 10 ? 'border-av-vora bg-av-bg text-av-fg' : 'border-vora bg-elevat text-text'}`}
+        >
+          <Icona nom="rellotge" className="h-6 w-6" />
+          <span>{ca.alumne.pcTemps(resta)}</span>
         </div>
       </div>
     )
