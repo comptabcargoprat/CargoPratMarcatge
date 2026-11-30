@@ -209,6 +209,8 @@ export const ca = {
     cfgXarxaAfegida: 'Xarxa afegida',
     cfgXarxaDins: 'Ara mateix ets dins de la xarxa del centre',
     cfgXarxaFora: 'Ara mateix no ets dins de la xarxa del centre',
+    cfgXarxaDesconeguda: 'No es pot saber: encara no hi ha cap xarxa del centre. Afegeix-ne una des del centre.',
+    cfgXarxaSenseIp: 'No s\'ha pogut detectar la teva connexió. Torna-ho a provar.',
     cfgXarxaComprova: 'Comprova la xarxa',
     cfgCodiDia: 'Demanar el codi del dia en marcar',
     cfgCodiDiaAjuda: 'Codi de 4 xifres que es mostra al formador a «Avui».',

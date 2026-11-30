@@ -83,7 +83,8 @@ export default function Configuracio() {
   const [error, setError] = useState('')
   const [desant, setDesant] = useState(false)
   const [regenera, setRegenera] = useState<'porta' | 'pc' | null>(null)
-  const [dins, setDins] = useState<boolean | null>(null)
+  const [dins, setDins] = useState<'si' | 'no' | 'desconegut' | 'senseIp' | null>(null)
+  const [comprovant, setComprovant] = useState(false)
 
   const carrega = useCallback(async () => {
     const { data, error: e } = await supabase.from('config').select(COLUMNES).eq('id', 1).single()
@@ -144,12 +145,17 @@ export default function Configuracio() {
   }
 
   const comprovaXarxa = async () => {
+    setComprovant(true)
     try {
-      const r = await rpcFormador<{ dins_xarxa_centre: boolean }>('f_xarxa_estat')
-      setDins(r.dins_xarxa_centre)
+      const r = await rpcFormador<{ ip: string | null; dins_xarxa_centre: boolean | null }>('f_xarxa_estat')
+      // null = sense xarxes configurades o IP no detectada (el servidor no pot decidir)
+      if (r.dins_xarxa_centre === true) setDins('si')
+      else if (r.dins_xarxa_centre === false) setDins('no')
+      else setDins(r.ip ? 'desconegut' : 'senseIp')
     } catch (e) {
       avisa('er', (e as Error).message)
     }
+    setComprovant(false)
   }
   const afegeixXarxa = async () => {
     try {
@@ -209,9 +215,15 @@ export default function Configuracio() {
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="secundari" onClick={() => void comprovaXarxa()}>{t.cfgXarxaComprova}</Button>
+            <Button variant="secundari" carregant={comprovant} onClick={() => void comprovaXarxa()}>{t.cfgXarxaComprova}</Button>
             {!ro ? <Button variant="secundari" onClick={() => void afegeixXarxa()}>{t.cfgXarxaAfegeix}</Button> : null}
-            {dins === null ? null : <Badge to={dins ? 'ok' : 'av'}>{dins ? t.cfgXarxaDins : t.cfgXarxaFora}</Badge>}
+            {dins === null ? null : (
+              <span role="status">
+                <Badge to={dins === 'si' ? 'ok' : dins === 'no' ? 'av' : 'in'}>
+                  {dins === 'si' ? t.cfgXarxaDins : dins === 'no' ? t.cfgXarxaFora : dins === 'desconegut' ? t.cfgXarxaDesconeguda : t.cfgXarxaSenseIp}
+                </Badge>
+              </span>
+            )}
           </div>
           <Interruptor
             etiqueta={t.cfgCodiDia}
