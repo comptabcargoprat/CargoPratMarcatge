@@ -195,6 +195,8 @@ export const ca = {
     cfgRegeneraSi: 'Sí, regenera',
     cfgRegenerat: 'Enllaç regenerat',
     cfgImprimeixQr: 'Imprimeix el QR',
+    qrImpTitol: 'Marca l\'entrada i la sortida',
+    qrImpText: 'Escaneja aquest codi amb la càmera del mòbil.',
     cfgXarxaTitol: 'Xarxa del centre',
     cfgXarxaText: 'Només es desa si el marcatge es fa dins o fora de la xarxa del centre; mai l\'adreça IP.',
     cfgModeXarxa: 'Mode',

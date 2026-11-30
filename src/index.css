@@ -107,8 +107,11 @@ input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-dat
   background-repeat: no-repeat; background-position: right 0.75rem center; background-size: 1.1rem;
 }
 
-/* Impressió del QR de la porta: només la targeta del QR, gran */
+/* Impressió d'una zona concreta (p. ex. el QR de la porta): només es veu .zona-impressio */
+.zona-impressio { display: none; }
 @media print {
-  nav, header { display: none !important; }
-  .print-qr svg { width: 12cm; height: 12cm; }
+  body.imprimint-zona * { visibility: hidden !important; }
+  body.imprimint-zona .zona-impressio { display: block; position: absolute; inset: 0 0 auto 0; text-align: center; padding: 2cm 1cm; }
+  body.imprimint-zona .zona-impressio, body.imprimint-zona .zona-impressio * { visibility: visible !important; }
+  .zona-impressio .qr-gran { margin: 1cm auto; }
 }

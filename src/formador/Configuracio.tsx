@@ -37,6 +37,17 @@ function Interruptor({ etiqueta, ajuda, valor, onCanvi, desactivat }: { etiqueta
   )
 }
 
+// Imprimeix només la zona .zona-impressio (QR gran amb títol), sense la resta de la pàgina
+function imprimeix() {
+  document.body.classList.add('imprimint-zona')
+  const neteja = () => {
+    document.body.classList.remove('imprimint-zona')
+    window.removeEventListener('afterprint', neteja)
+  }
+  window.addEventListener('afterprint', neteja)
+  window.print()
+}
+
 function Enllac({ titol, text, url, qr, desactivat, onRegenera }: { titol: string; text: string; url: string; qr?: boolean; desactivat: boolean; onRegenera: () => void }) {
   const avisa = useToast()
   const copia = async () => {
@@ -51,11 +62,11 @@ function Enllac({ titol, text, url, qr, desactivat, onRegenera }: { titol: strin
     <Card className="grid gap-3">
       <h3 className="text-lg font-bold">{titol}</h3>
       <p className="text-text2">{text}</p>
-      {qr ? <div className="print-qr"><Qr text={url} etiqueta={titol} /></div> : null}
+      {qr ? <Qr text={url} etiqueta={titol} /> : null}
       <p className="break-all rounded-xl border border-vora bg-elevat p-2 font-mono text-[13px]">{url}</p>
       <div className="no-imprimir flex flex-wrap gap-2">
         <Button variant="secundari" onClick={() => void copia()}>{ca.comu.copia}</Button>
-        {qr ? <Button variant="secundari" onClick={() => window.print()}>{ca.formador.cfgImprimeixQr}</Button> : null}
+        {qr ? <Button variant="secundari" onClick={imprimeix}>{ca.formador.cfgImprimeixQr}</Button> : null}
         {!desactivat ? <Button variant="perill" onClick={onRegenera}>{ca.formador.cfgRegenera}</Button> : null}
       </div>
     </Card>
@@ -249,6 +260,13 @@ export default function Configuracio() {
         ) : null}
         <p className="text-[13px] text-text2">{t.cfgSmtp}</p>
       </section>
+
+      <div className="zona-impressio" aria-hidden="true">
+        <h1 className="text-3xl font-bold">{t.qrImpTitol}</h1>
+        <p className="mt-2 text-lg">{t.qrImpText}</p>
+        <div className="qr-gran"><Qr text={enllacPorta(cfg.token_porta)} mida={480} etiqueta={t.cfgQrTitol} /></div>
+        <p className="text-lg font-semibold">{cfg.nom_centre}</p>
+      </div>
 
       <Modal obert={regenera !== null} titol={regenera === 'pc' ? t.cfgRegeneraPc : t.cfgRegeneraQr} onTanca={() => setRegenera(null)}>
         <p className="mb-4 text-text2">{t.cfgRegeneraText}</p>
