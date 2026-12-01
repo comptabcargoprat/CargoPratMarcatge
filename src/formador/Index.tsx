@@ -16,8 +16,14 @@ function Porta() {
 }
 
 export default function Formador() {
+  const t = ca.formador
   return (
-    <AuthProvider textInactivitat={ca.formador.sessioTancada} textNoAutoritzat={ca.formador.noAutoritzat + ' ' + ca.formador.noAutoritzatText}>
+    <AuthProvider
+      textInactivitat={t.sessioTancada}
+      textNoAutoritzat={t.noAutoritzat + ' ' + t.noAutoritzatText}
+      textContrasenyaRepetida={t.contrasenyaRepetida}
+      textContrasenyaDebil={t.contrasenyaDebil}
+    >
       <Porta />
     </AuthProvider>
   )

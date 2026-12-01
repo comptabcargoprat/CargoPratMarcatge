@@ -3,20 +3,49 @@ import { ca } from '../i18n/ca'
 import { supabase } from '../lib/supabase'
 import { Button, Card, Field, Logo, Tema } from '../ui'
 import { useAuth } from './Auth'
+import { FormContrasenya } from './FormContrasenya'
 
-// F0 · Login: correu → codi de 6 xifres. Cap botó Google/Microsoft (futur).
+type Pas = 'pass' | 'correu' | 'codi'
+
+// F0 · Login amb correu + contrasenya. El codi de 6 xifres al correu només serveix per recuperar l'accés o crear la contrasenya (primer accés).
 export default function Login() {
-  const { avis, entra } = useAuth()
+  const { fase, avis, entra, desaContrasenya, formador } = useAuth()
+  const [pas, setPas] = useState<Pas>('pass')
   const [correu, setCorreu] = useState('')
+  const [contrasenya, setContrasenya] = useState('')
   const [codi, setCodi] = useState('')
-  const [enviat, setEnviat] = useState(false)
   const [carregant, setCarregant] = useState(false)
   const [error, setError] = useState('')
   const t = ca.formador
 
-  const envia = async () => {
+  const validaCorreu = () => {
     const c = correu.trim().toLowerCase()
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c)) return setError(t.correuFalta)
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c)) {
+      setError(t.correuFalta)
+      return null
+    }
+    setCorreu(c)
+    return c
+  }
+
+  const entraPass = async () => {
+    const c = validaCorreu()
+    if (!c) return
+    if (!contrasenya) return setError(t.contrasenyaFalta)
+    setError('')
+    setCarregant(true)
+    const { error: e } = await supabase.auth.signInWithPassword({ email: c, password: contrasenya })
+    if (e) {
+      setCarregant(false)
+      return setError(e.status === 429 ? t.esperaReenvia : t.credencialsErronies)
+    }
+    await entra()
+    setCarregant(false)
+  }
+
+  const enviaCodi = async () => {
+    const c = validaCorreu()
+    if (!c) return
     setError('')
     setCarregant(true)
     // shouldCreateUser: un formador nou s'ha de poder crear; el disparador de la BD rebutja els correus fora de llista (DEC-23)
@@ -26,8 +55,7 @@ export default function Login() {
       if (e.status === 429 || /rate|security purposes/i.test(e.message)) return setError(t.esperaReenvia)
       return setError(t.noAutoritzat + ' ' + t.noAutoritzatText)
     }
-    setCorreu(c)
-    setEnviat(true)
+    setPas('codi')
   }
 
   const verifica = async () => {
@@ -39,8 +67,27 @@ export default function Login() {
       setCarregant(false)
       return setError(t.codiIncorrecte)
     }
-    await entra() // si el correu no té accés, AuthProvider tanca la sessió i mostra l'avís
+    await entra({ forcaContrasenya: true }) // després del codi cal triar una contrasenya nova
     setCarregant(false)
+  }
+
+  // Sessió vàlida però falta triar la contrasenya (primer accés o recuperació)
+  if (fase === 'contrasenya') {
+    return (
+      <Tema mode="clar">
+        <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-6 p-4">
+          <div className="text-center">
+            <Logo />
+            <h1 className="mt-4 text-2xl font-bold">{t.novaTitol}</h1>
+            {formador ? <p className="mt-1 text-text2">{formador.email}</p> : null}
+          </div>
+          <Card className="grid gap-4">
+            <p className="text-text2">{t.novaText}</p>
+            <FormContrasenya onDesa={desaContrasenya} />
+          </Card>
+        </main>
+      </Tema>
+    )
   }
 
   return (
@@ -48,28 +95,58 @@ export default function Login() {
       <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-6 p-4">
         <div className="text-center">
           <Logo />
-          <h1 className="mt-4 text-2xl font-bold">{t.loginTitol}</h1>
+          <h1 className="mt-4 text-2xl font-bold">{pas === 'pass' ? t.loginTitol : t.recuperaTitol}</h1>
         </div>
         <Card>
           {avis ? (
             <p role="alert" className="mb-4 rounded-xl border border-av-vora bg-av-bg p-3 text-[15px] font-semibold text-av-fg">{avis}</p>
           ) : null}
-          {!enviat ? (
+
+          {pas === 'pass' ? (
             <div className="grid gap-4">
               <p className="text-text2">{t.loginText}</p>
+              <Field etiqueta={t.correu} type="email" inputMode="email" autoComplete="username" value={correu} onChange={(e) => setCorreu(e.target.value)} />
+              <Field
+                etiqueta={t.contrasenya}
+                type="password"
+                autoComplete="current-password"
+                value={contrasenya}
+                onChange={(e) => setContrasenya(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && void entraPass()}
+                error={error}
+              />
+              <Button onClick={() => void entraPass()} carregant={carregant}>{t.entraPass}</Button>
+              <Button
+                variant="fantasma"
+                onClick={() => {
+                  setPas('correu')
+                  setError('')
+                }}
+              >
+                {t.oblidada}
+              </Button>
+            </div>
+          ) : null}
+
+          {pas === 'correu' ? (
+            <div className="grid gap-4">
+              <p className="text-text2">{t.recuperaText}</p>
               <Field
                 etiqueta={t.correu}
                 type="email"
                 inputMode="email"
-                autoComplete="email"
+                autoComplete="username"
                 value={correu}
                 onChange={(e) => setCorreu(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && void envia()}
+                onKeyDown={(e) => e.key === 'Enter' && void enviaCodi()}
                 error={error}
               />
-              <Button onClick={() => void envia()} carregant={carregant}>{carregant ? t.enviant : t.enviaCodi}</Button>
+              <Button onClick={() => void enviaCodi()} carregant={carregant}>{carregant ? t.enviant : t.enviaCodi}</Button>
+              <Button variant="fantasma" onClick={() => { setPas('pass'); setError('') }}>{t.tornaContrasenya}</Button>
             </div>
-          ) : (
+          ) : null}
+
+          {pas === 'codi' ? (
             <div className="grid gap-4">
               <p className="text-text2">{t.codiEnviat(correu)}</p>
               <Field
@@ -84,20 +161,11 @@ export default function Login() {
               />
               <Button onClick={() => void verifica()} carregant={carregant}>{t.entra}</Button>
               <div className="flex flex-wrap justify-between gap-2">
-                <Button variant="fantasma" onClick={() => void envia()} disabled={carregant}>{t.reenvia}</Button>
-                <Button
-                  variant="fantasma"
-                  onClick={() => {
-                    setEnviat(false)
-                    setCodi('')
-                    setError('')
-                  }}
-                >
-                  {t.canviaCorreu}
-                </Button>
+                <Button variant="fantasma" onClick={() => void enviaCodi()} disabled={carregant}>{t.reenvia}</Button>
+                <Button variant="fantasma" onClick={() => { setPas('pass'); setCodi(''); setError('') }}>{t.tornaContrasenya}</Button>
               </div>
             </div>
-          )}
+          ) : null}
         </Card>
       </main>
     </Tema>
