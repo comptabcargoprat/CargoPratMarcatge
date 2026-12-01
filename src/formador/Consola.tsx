@@ -3,8 +3,10 @@ import { ca } from '../i18n/ca'
 import { Empty, Logo, Select, Tema, ToastProvider } from '../ui'
 import { useAuth } from './Auth'
 import { CursosProvider, useCursos } from './Cursos'
+import Calendari from './Calendari'
 import Compte from './Compte'
 import Configuracio from './Configuracio'
+import GestioCursos from './GestioCursos'
 
 type Item = { ruta: string; clau: string; admin?: boolean }
 const ITEMS: Item[] = [
@@ -77,7 +79,9 @@ export default function Consola() {
                   <Route index element={<Navigate to="avui" replace />} />
                   <Route path="configuracio" element={<Configuracio />} />
                   <Route path="compte" element={<Compte />} />
-                  {ITEMS.filter((i) => i.clau !== 'configuracio' && i.clau !== 'compte').map((i) => (
+                  <Route path="cursos" element={<GestioCursos />} />
+                  <Route path="calendari" element={<Calendari />} />
+                  {ITEMS.filter((i) => !['configuracio', 'compte', 'cursos', 'calendari'].includes(i.clau)).map((i) => (
                     <Route key={i.ruta} path={`${i.ruta}/*`} element={<Properament clau={i.clau} />} />
                   ))}
                   <Route path="*" element={<Navigate to="avui" replace />} />
