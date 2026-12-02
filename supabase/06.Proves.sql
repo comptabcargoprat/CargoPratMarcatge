@@ -222,7 +222,7 @@ end $$;
 do $$
 declare r jsonb;
 begin
-  r := public.f_alumnes_importar((select curs from fx), E'Eva Martí\nEva  MARTI\n\nPau Gil');
+  r := public.f_alumnes_importar((select curs from fx), E'Eva Martí\nEva  MARTI\n\nPau Gil', date '2026-09-01');
   assert jsonb_array_length(r->'creats') = 2 and jsonb_array_length(r->'rebutjats') = 1, 'TS12 ' || r::text;
   assert (r->'creats'->0->>'pin') ~ '^\d{4}$', 'PIN de 4 xifres';
   assert not exists (select 1 from public.alumne_pin where pin_hash ~ '^\d{4}$'), 'PIN no es guarda en clar';

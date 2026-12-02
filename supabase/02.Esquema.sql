@@ -155,6 +155,12 @@ create table if not exists public.excepcions (
     or (tipus = 'lectiu_extra' and hora_inici is null and hora_fi is null)
   )
 );
+alter table public.periodes   add column if not exists color text check (color in ('ok','av','er','pe','in','ne'));
+alter table public.periodes   add column if not exists mostra_nom boolean not null default false;
+alter table public.festius    add column if not exists color text check (color in ('ok','av','er','pe','in','ne'));
+alter table public.festius    add column if not exists mostra_nom boolean not null default true;
+alter table public.excepcions add column if not exists color text check (color in ('ok','av','er','pe','in','ne'));
+alter table public.excepcions add column if not exists mostra_nom boolean not null default true;
 
 -- 2.4 Alumnes, PIN (separat: cap rol de l'API el pot llegir) i dispositius
 create table if not exists public.alumnes (
@@ -1131,18 +1137,21 @@ begin
   return v_id;
 end $$;
 
+drop function if exists public.f_periode_desar(uuid, uuid, text, date, date, smallint[], time, time);
 create or replace function public.f_periode_desar(p_id uuid, p_curs uuid, p_nom text, p_inici date, p_fi date,
                                                   p_dies smallint[] default '{1,2,3,4,5}',
-                                                  p_hora_inici time default null, p_hora_fi time default null)
+                                                  p_hora_inici time default null, p_hora_fi time default null,
+                                                  p_color text default null, p_mostra_nom boolean default false)
 returns uuid
 language plpgsql volatile security definer set search_path = public, interna, pg_temp as $$
 declare v_id uuid := coalesce(p_id, gen_random_uuid());
 begin
   perform interna.exigeix_formador();
-  insert into public.periodes (id, curs_id, nom, data_inici, data_fi, dies_setmana, hora_inici, hora_fi)
-  values (v_id, p_curs, btrim(p_nom), p_inici, p_fi, p_dies, p_hora_inici, p_hora_fi)
+  insert into public.periodes (id, curs_id, nom, data_inici, data_fi, dies_setmana, hora_inici, hora_fi, color, mostra_nom)
+  values (v_id, p_curs, btrim(p_nom), p_inici, p_fi, p_dies, p_hora_inici, p_hora_fi, nullif(btrim(p_color), ''), coalesce(p_mostra_nom, false))
   on conflict (id) do update set nom = excluded.nom, data_inici = excluded.data_inici, data_fi = excluded.data_fi,
-        dies_setmana = excluded.dies_setmana, hora_inici = excluded.hora_inici, hora_fi = excluded.hora_fi;
+        dies_setmana = excluded.dies_setmana, hora_inici = excluded.hora_inici, hora_fi = excluded.hora_fi,
+        color = excluded.color, mostra_nom = excluded.mostra_nom;
   return v_id;
 end $$;
 
@@ -1153,17 +1162,47 @@ begin
   delete from public.periodes where id = p_id;
 end $$;
 
-create or replace function public.f_festiu_desar(p_cursos uuid[], p_data date, p_nom text, p_tipus text default 'festiu')
+drop function if exists public.f_festiu_desar(uuid[], date, text, text);
+create or replace function public.f_festiu_desar(p_cursos uuid[], p_data date, p_nom text, p_tipus text default 'festiu',
+                                                 p_color text default null, p_mostra_nom boolean default true)
 returns void
 language plpgsql volatile security definer set search_path = public, interna, pg_temp as $$
 declare v uuid;
 begin
   perform interna.exigeix_formador();
   if p_tipus not in ('festiu','no_lectiu') then raise exception 'Tipus no vàlid.' using errcode = 'P0001'; end if;
+  if p_data is null then raise exception 'Cal indicar la data.' using errcode = 'P0001'; end if;
+  if char_length(btrim(coalesce(p_nom, ''))) < 1 then raise exception 'Cal indicar un nom.' using errcode = 'P0001'; end if;
   foreach v in array p_cursos loop
-    insert into public.festius (curs_id, data, nom, tipus) values (v, p_data, btrim(p_nom), p_tipus)
-    on conflict (curs_id, data) do update set nom = excluded.nom, tipus = excluded.tipus;
+    delete from public.excepcions where curs_id = v and data = p_data;
+    insert into public.festius (curs_id, data, nom, tipus, color, mostra_nom)
+    values (v, p_data, btrim(p_nom), p_tipus, nullif(btrim(p_color), ''), coalesce(p_mostra_nom, true))
+    on conflict (curs_id, data) do update set nom = excluded.nom, tipus = excluded.tipus,
+          color = excluded.color, mostra_nom = excluded.mostra_nom;
   end loop;
+end $$;
+
+drop function if exists public.f_festiu_interval(uuid[], date, date, text, text, boolean);
+create or replace function public.f_festiu_interval(p_cursos uuid[], p_des date, p_fins date, p_nom text,
+                                                    p_tipus text default 'festiu', p_salta_caps boolean default true,
+                                                    p_color text default null, p_mostra_nom boolean default true)
+returns int
+language plpgsql volatile security definer set search_path = public, interna, pg_temp as $$
+declare d date; n int := 0;
+begin
+  perform interna.exigeix_formador();
+  if p_des is null or p_fins is null or p_fins < p_des then
+    raise exception 'La data final no pot ser anterior a la inicial.' using errcode = 'P0001';
+  end if;
+  if p_fins - p_des > 120 then
+    raise exception 'L''interval és massa llarg (màxim 120 dies).' using errcode = 'P0001';
+  end if;
+  for d in select g::date from generate_series(p_des, p_fins, interval '1 day') g loop
+    continue when p_salta_caps and extract(isodow from d) >= 6;
+    perform public.f_festiu_desar(p_cursos, d, p_nom, p_tipus, p_color, p_mostra_nom);
+    n := n + 1;
+  end loop;
+  return n;
 end $$;
 
 create or replace function public.f_festiu_esborrar(p_curs uuid, p_data date) returns void
@@ -1173,22 +1212,27 @@ begin
   delete from public.festius where curs_id = p_curs and data = p_data;
 end $$;
 
+drop function if exists public.f_excepcio_desar(uuid, date, text, time, time, text);
 create or replace function public.f_excepcio_desar(p_curs uuid, p_data date, p_tipus text,
                                                    p_hora_inici time default null, p_hora_fi time default null,
-                                                   p_motiu text default null)
+                                                   p_motiu text default null,
+                                                   p_color text default null, p_mostra_nom boolean default true)
 returns void
 language plpgsql volatile security definer set search_path = public, interna, pg_temp as $$
 begin
   perform interna.exigeix_formador();
+  if p_tipus not in ('horari_especial','lectiu_extra') then raise exception 'Tipus no vàlid.' using errcode = 'P0001'; end if;
   if p_tipus = 'horari_especial' and (p_hora_inici is null or p_hora_fi is null or p_hora_fi <= p_hora_inici) then
     raise exception 'Un horari especial necessita hora d''inici i de fi (fi posterior a l''inici).' using errcode = 'P0001';
   end if;
-  insert into public.excepcions (curs_id, data, tipus, hora_inici, hora_fi, motiu)
+  delete from public.festius where curs_id = p_curs and data = p_data;
+  insert into public.excepcions (curs_id, data, tipus, hora_inici, hora_fi, motiu, color, mostra_nom)
   values (p_curs, p_data, p_tipus,
           case when p_tipus = 'horari_especial' then p_hora_inici end,
-          case when p_tipus = 'horari_especial' then p_hora_fi end, nullif(btrim(p_motiu), ''))
+          case when p_tipus = 'horari_especial' then p_hora_fi end, nullif(btrim(p_motiu), ''),
+          nullif(btrim(p_color), ''), coalesce(p_mostra_nom, true))
   on conflict (curs_id, data) do update set tipus = excluded.tipus, hora_inici = excluded.hora_inici,
-        hora_fi = excluded.hora_fi, motiu = excluded.motiu;
+        hora_fi = excluded.hora_fi, motiu = excluded.motiu, color = excluded.color, mostra_nom = excluded.mostra_nom;
 end $$;
 
 create or replace function public.f_excepcio_esborrar(p_curs uuid, p_data date) returns void
@@ -1208,14 +1252,14 @@ begin
   delete from public.periodes where curs_id = p_desti;
   delete from public.festius where curs_id = p_desti;
   delete from public.excepcions where curs_id = p_desti;
-  insert into public.periodes (curs_id, nom, data_inici, data_fi, dies_setmana, hora_inici, hora_fi)
-    select p_desti, nom, data_inici, data_fi, dies_setmana, hora_inici, hora_fi from public.periodes where curs_id = p_origen;
+  insert into public.periodes (curs_id, nom, data_inici, data_fi, dies_setmana, hora_inici, hora_fi, color, mostra_nom)
+    select p_desti, nom, data_inici, data_fi, dies_setmana, hora_inici, hora_fi, color, mostra_nom from public.periodes where curs_id = p_origen;
   get diagnostics n_p = row_count;
-  insert into public.festius (curs_id, data, nom, tipus)
-    select p_desti, data, nom, tipus from public.festius where curs_id = p_origen;
+  insert into public.festius (curs_id, data, nom, tipus, color, mostra_nom)
+    select p_desti, data, nom, tipus, color, mostra_nom from public.festius where curs_id = p_origen;
   get diagnostics n_f = row_count;
-  insert into public.excepcions (curs_id, data, tipus, hora_inici, hora_fi, motiu)
-    select p_desti, data, tipus, hora_inici, hora_fi, motiu from public.excepcions where curs_id = p_origen;
+  insert into public.excepcions (curs_id, data, tipus, hora_inici, hora_fi, motiu, color, mostra_nom)
+    select p_desti, data, tipus, hora_inici, hora_fi, motiu, color, mostra_nom from public.excepcions where curs_id = p_origen;
   get diagnostics n_e = row_count;
   return jsonb_build_object('periodes', n_p, 'festius', n_f, 'excepcions', n_e);
 end $$;
@@ -1235,13 +1279,17 @@ begin
 end $$;
 
 -- 7.3 Alumnes
-create or replace function public.f_alumnes_importar(p_curs uuid, p_text text) returns jsonb
+drop function if exists public.f_alumnes_importar(uuid, text);
+create or replace function public.f_alumnes_importar(p_curs uuid, p_text text, p_data_inici date) returns jsonb
 language plpgsql volatile security definer set search_path = public, interna, extensions, pg_temp as $$
 declare
   v_l text; v_nom text; v_alias text; v_pin text; v_id uuid; v_n int := 0;
   v_ok jsonb := '[]'::jsonb; v_ko jsonb := '[]'::jsonb;
 begin
   perform interna.exigeix_formador();
+  if p_data_inici is null then
+    raise exception 'Cal indicar la data d''inici dels alumnes.' using errcode = 'P0001';
+  end if;
   if not exists (select 1 from public.cursos where id = p_curs) then
     raise exception 'Curs inexistent.' using errcode = 'P0001';
   end if;
@@ -1254,12 +1302,13 @@ begin
       continue;
     end if;
     v_alias := interna.normalitza(v_nom);
-    if exists (select 1 from public.alumnes where alias_login = v_alias and estat = 'actiu') then
+    if exists (select 1 from public.alumnes where alias_login = v_alias and estat = 'actiu')
+       or exists (select 1 from jsonb_array_elements(v_ok) o where interna.normalitza(o->>'nom') = v_alias) then
       v_ko := v_ko || jsonb_build_object('linia', v_n, 'nom', v_nom,
               'motiu', 'Ja existeix un alumne actiu amb aquest nom. Afegeix un element distintiu (p. ex. segon cognom).');
       continue;
     end if;
-    insert into public.alumnes (curs_id, nom, alias_login) values (p_curs, v_nom, v_alias) returning id into v_id;
+    insert into public.alumnes (curs_id, nom, alias_login, data_inici) values (p_curs, v_nom, v_alias, p_data_inici) returning id into v_id;
     v_pin := interna.nou_pin();
     insert into public.alumne_pin (alumne_id, pin_hash) values (v_id, crypt(v_pin, gen_salt('bf', 8)));
     v_ok := v_ok || jsonb_build_object('id', v_id, 'nom', v_nom, 'pin', v_pin);
