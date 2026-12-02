@@ -39,6 +39,24 @@ select 'https://comptabcargoprat.github.io/CargoPratMarcatge/#/q/' || token_port
        'https://comptabcargoprat.github.io/CargoPratMarcatge/#/pc/' || token_pc   as enllac_pc
 from public.config where id = 1;
 
+
+-- OPCIONAL · Marques d'exemple per provar l'historial (dies passats de «Alumne Prova»). Re-executable.
+do $$
+declare v_al uuid;
+begin
+  select id into v_al from public.alumnes where nom = 'Alumne Prova' and estat = 'actiu';
+  delete from public.fitxatges
+   where alumne_id = v_al and dia in ('2026-11-23','2026-11-24','2026-11-25','2026-11-27');
+  insert into public.fitxatges (alumne_id, tipus, moment, origen)
+  select v_al, x.t, (x.d::timestamp + x.h::time) at time zone 'Europe/Madrid', 'mobil'
+  from (values
+    ('2026-11-23','08:00','ENTRADA'), ('2026-11-23','14:00','SORTIDA'),  -- dia complet
+    ('2026-11-24','08:30','ENTRADA'), ('2026-11-24','13:00','SORTIDA'),  -- 1h30 de menys
+    ('2026-11-25','07:30','ENTRADA'), ('2026-11-25','15:00','SORTIDA'),  -- 1h30 ampliades
+    ('2026-11-27','08:05','ENTRADA')                                     -- sense sortida
+  ) as x(d, h, t);
+end $$;
+
 /* NETEJA (quan acabin les proves) — executar a part:
 delete from public.fitxatges  where alumne_id in (select id from public.alumnes where nom = 'Alumne Prova');
 delete from public.avisos     where alumne_id in (select id from public.alumnes where nom = 'Alumne Prova');
