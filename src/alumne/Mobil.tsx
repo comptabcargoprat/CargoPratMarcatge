@@ -12,6 +12,7 @@ type Fase =
   | { t: 'carrega' }
   | { t: 'vincular' }
   | { t: 'caducat'; missatge: string }
+  | { t: 'baixa'; missatge: string }
   | { t: 'error'; missatge: string }
   | { t: 'sessio'; estat: Estat }
 
@@ -29,6 +30,7 @@ export default function Mobil() {
     if (r.ok) return setFase({ t: 'sessio', estat: r as unknown as Estat })
     if (r.codi === 'NO_VINCULAT') return setFase({ t: 'vincular' })
     if (r.codi === 'QR_CADUCAT') return setFase({ t: 'caducat', missatge: r.missatge })
+    if (r.codi === 'BAIXA_SENSE_ACCES') return setFase({ t: 'baixa', missatge: r.missatge })
     setFase({ t: 'error', missatge: r.missatge })
   }, [auth])
 
@@ -51,6 +53,15 @@ export default function Mobil() {
             <Icona nom="alerta" className="h-10 w-10 text-er-fg" />
             <h1 className="text-xl font-bold">{ca.alumne.caducatTitol}</h1>
             <p className="text-text2">{ca.alumne.caducatText}</p>
+          </div>
+        </Card>
+      )}
+      {fase.t === 'baixa' && (
+        <Card className="text-center">
+          <div role="alert" className="flex flex-col items-center gap-3 py-4">
+            <Icona nom="alerta" className="h-10 w-10 text-er-fg" />
+            <h1 className="text-xl font-bold">{ca.alumne.baixaTitol}</h1>
+            <p className="text-text2">{fase.missatge}</p>
           </div>
         </Card>
       )}

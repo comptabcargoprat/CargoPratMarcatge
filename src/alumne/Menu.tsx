@@ -98,7 +98,7 @@ export default function Menu({
         <p className="mb-3 flex flex-wrap items-center gap-2">
           <Badge to={estat.dins ? 'ok' : 'ne'}>{estat.dins ? ca.alumne.dins : ca.alumne.fora}</Badge>
           <span className="text-text2">
-            {a.lectiu && a.hora_inici && a.hora_fi ? ca.alumne.horari(a.hora_inici, a.hora_fi) : ca.alumne.noLectiu(a.motiu)}
+            {a.lectiu && a.hora_inici && a.hora_fi ? ca.alumne.horari(a.hora_inici, a.hora_fi) : estat.alumne.baixa || !estat.alumne.curs ? a.motiu : ca.alumne.noLectiu(a.motiu)}
           </span>
         </p>
 

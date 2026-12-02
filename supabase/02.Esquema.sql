@@ -181,6 +181,8 @@ alter table public.alumnes add column if not exists num integer generated always
 create unique index if not exists alumnes_num on public.alumnes (num);
 drop index if exists public.alumnes_alias_actiu;
 create index if not exists alumnes_alias on public.alumnes (alias_login, estat);
+-- Alumnes de baixa: «sense accés» (17.BaixaIEsborrar.sql)
+alter table public.alumnes add column if not exists sense_acces boolean not null default false;
 create index if not exists alumnes_curs on public.alumnes (curs_id);
 
 create table if not exists public.alumne_pin (
@@ -691,7 +693,7 @@ language sql stable security definer set search_path = public, interna, extensio
   select not exists (
     select 1
       from public.alumnes a
-      join public.alumnes o on o.alias_login = a.alias_login and o.id <> a.id and o.estat = 'actiu'
+      join public.alumnes o on o.alias_login = a.alias_login and o.id <> a.id and (o.estat = 'actiu' or not o.sense_acces)
       join public.alumne_pin op on op.alumne_id = o.id
      where a.id = p_alumne and op.pin_hash = crypt(p_pin, op.pin_hash))
 $$;
@@ -762,14 +764,19 @@ declare
   v_generic jsonb := interna.err('CREDENCIALS', 'Nom o PIN incorrectes.');
   v_alias text := interna.normalitza(p_alias);
   v_num int := case when interna.normalitza(p_alias) ~ '^[0-9]{1,9}$' then interna.normalitza(p_alias)::int end;
-  v_n int := 0; v_bloq int := 0; v_enc int := 0; v_id uuid; v_fet boolean := false;
+  v_n int := 0; v_bloq int := 0; v_enc int := 0; v_tancat int := 0; v_id uuid; v_fet boolean := false;
 begin
   select * into v_cfg from public.config cf where cf.id = 1;
   for c in
-    select al.id as id, ap.pin_hash, ap.fallits, ap.bloquejos, ap.bloquejat_fins
+    select al.id as id, ap.pin_hash, ap.fallits, ap.bloquejos, ap.bloquejat_fins, al.estat, al.sense_acces
       from public.alumnes al join public.alumne_pin ap on ap.alumne_id = al.id
-     where al.estat = 'actiu' and (al.num = v_num or al.alias_login = v_alias)
+     where (al.num = v_num or al.alias_login = v_alias)
   loop
+    -- Baixa «sense accés»: no entra mai; només s'informa si el PIN és correcte
+    if c.estat = 'baixa' and c.sense_acces then
+      if p_pin is not null and c.pin_hash = crypt(p_pin, c.pin_hash) then v_tancat := v_tancat + 1; end if;
+      continue;
+    end if;
     v_n := v_n + 1;
     if c.bloquejat_fins is not null and c.bloquejat_fins > v_ara then
       v_bloq := v_bloq + 1;
@@ -782,7 +789,7 @@ begin
     end if;
   end loop;
 
-  if v_n = 0 then
+  if v_n = 0 and v_tancat = 0 then
     perform crypt(coalesce(p_pin, ''), gen_salt('bf', 8));   -- igualar temps de resposta
     return v_generic;
   end if;
@@ -795,6 +802,13 @@ begin
   if v_enc > 1 then
     return interna.err('AMBIGU', 'Hi ha més d''un alumne amb aquest nom i aquest PIN. Entra amb el teu número d''alumne.');
   end if;
+  if v_enc = 0 and v_tancat > 0 then
+    return interna.err('BAIXA_SENSE_ACCES', 'Usuari de baixa, sense accés a l''aplicació.');
+  end if;
+  if v_n = 0 then
+    perform crypt(coalesce(p_pin, ''), gen_salt('bf', 8));
+    return v_generic;
+  end if;
   if v_bloq = v_n then
     return interna.err('BLOQUEJAT', 'Massa intents fallits. Torna-ho a provar d''aquí a uns minuts o demana ajuda al formador.');
   end if;
@@ -806,7 +820,7 @@ begin
                            then v_ara + (least(1440, v_cfg.pin_bloqueig_minuts * power(2, least(ap.bloquejos, 10))) * interval '1 minute')
                            else ap.bloquejat_fins end
     from public.alumnes al
-   where al.id = ap.alumne_id and al.estat = 'actiu' and (al.num = v_num or al.alias_login = v_alias)
+   where al.id = ap.alumne_id and (al.estat = 'actiu' or not al.sense_acces) and (al.num = v_num or al.alias_login = v_alias)
      and (ap.bloquejat_fins is null or ap.bloquejat_fins <= v_ara);
   return v_generic;
 end $$;
@@ -829,11 +843,14 @@ begin
       return interna.err('NO_VINCULAT', 'Aquest dispositiu no està vinculat. Cal vincular-lo amb el PIN.');
     end if;
     v_hash := encode(digest(p_auth->>'dispositiu', 'sha256'), 'hex');
-    select d.id as id, d.alumne_id as alumne_id into v_d
+    select d.id as id, d.alumne_id as alumne_id, a.estat as estat, a.sense_acces as sense_acces into v_d
       from public.dispositius d join public.alumnes a on a.id = d.alumne_id
-     where d.token_hash = v_hash and d.estat = 'actiu' and a.estat = 'actiu';
+     where d.token_hash = v_hash and d.estat = 'actiu';
     if not found then
       return interna.err('NO_VINCULAT', 'Aquest dispositiu no està vinculat. Cal vincular-lo amb el PIN.');
+    end if;
+    if v_d.estat = 'baixa' and v_d.sense_acces then
+      return interna.err('BAIXA_SENSE_ACCES', 'Usuari de baixa, sense accés a l''aplicació.');
     end if;
     update public.dispositius set ultim_us = v_ara where id = v_d.id and ultim_us < v_ara - interval '10 minutes';
     return jsonb_build_object('ok', true, 'alumne', v_d.alumne_id, 'dispositiu', v_d.id, 'canal', 'mobil');
@@ -930,8 +947,11 @@ begin
     from public.fitxatges f where f.alumne_id = v_al.id and f.dia = v_dia and not f.anulat;
   return jsonb_build_object(
     'ok', true, 'canal', v_a->>'canal',
-    'alumne', jsonb_build_object('nom', v_al.nom, 'curs', v_curs),
-    'avui', jsonb_build_object('dia', v_dia, 'lectiu', v_cal.lectiu, 'tipus', v_cal.tipus, 'motiu', case when v_al.curs_id is null then 'Encara no tens cap curs assignat' else v_cal.motiu end,
+    'alumne', jsonb_build_object('nom', v_al.nom, 'curs', v_curs, 'baixa', v_al.estat = 'baixa'),
+    'avui', jsonb_build_object('dia', v_dia, 'lectiu', coalesce(v_cal.lectiu, false) and v_al.curs_id is not null and v_al.estat = 'actiu',
+                               'tipus', case when v_al.estat = 'baixa' then 'baixa' else v_cal.tipus end,
+                               'motiu', case when v_al.estat = 'baixa' then 'Estàs de baixa: pots consultar l''historial i enviar avisos, però no marcar.'
+                                             when v_al.curs_id is null then 'Encara no tens cap curs assignat' else v_cal.motiu end,
                                'hora_inici', to_char(v_cal.hora_inici, 'HH24:MI'), 'hora_fi', to_char(v_cal.hora_fi, 'HH24:MI')),
     'marques_avui', v_marques,
     'dins', coalesce(v_ult = 'ENTRADA', false),
@@ -964,6 +984,9 @@ begin
   perform pg_advisory_xact_lock(hashtextextended(v_al::text, 0));
   select * into v_cfg from public.config c where c.id = 1;
   select a.curs_id into v_curs from public.alumnes a where a.id = v_al;
+  if exists (select 1 from public.alumnes a where a.id = v_al and a.estat = 'baixa') then
+    return interna.err('BAIXA', 'Estàs de baixa: no pots marcar. Pots consultar l''historial i enviar avisos.');
+  end if;
   if v_curs is null then
     return interna.err('SENSE_CURS', 'Encara no tens cap curs assignat. Consulta-ho amb el formador.');
   end if;
@@ -1487,8 +1510,10 @@ begin
   return null;
 end $$;
 
+drop function if exists public.f_alumne_desar(uuid, text, uuid, date, date, text);
 create or replace function public.f_alumne_desar(p_id uuid, p_nom text, p_curs uuid, p_data_inici date,
-                                                 p_data_baixa date, p_estat text default 'actiu')
+                                                 p_data_baixa date, p_estat text default 'actiu',
+                                                 p_sense_acces boolean default false)
 returns void
 language plpgsql volatile security definer set search_path = public, interna, extensions, pg_temp as $$
 begin
@@ -1498,9 +1523,27 @@ begin
     raise exception 'Cal indicar la data d''inici quan l''alumne té curs.' using errcode = 'P0001';
   end if;
   update public.alumnes set nom = btrim(p_nom), alias_login = interna.normalitza(p_nom), curs_id = p_curs,
-         data_inici = p_data_inici, data_baixa = p_data_baixa, estat = p_estat
+         data_inici = p_data_inici, data_baixa = p_data_baixa, estat = p_estat,
+         sense_acces = (p_estat = 'baixa' and coalesce(p_sense_acces, false))
    where id = p_id;
   if not found then raise exception 'Alumne inexistent.' using errcode = 'P0001'; end if;
+end $$;
+
+-- Eliminar definitivament un alumne de baixa (només administradors): esborra també marques, avisos, PIN i dispositius
+create or replace function public.f_alumne_esborrar(p_id uuid) returns jsonb
+language plpgsql volatile security definer set search_path = public, interna, extensions, pg_temp as $$
+declare a public.alumnes%rowtype; n int;
+begin
+  perform interna.exigeix_admin();
+  select * into a from public.alumnes where id = p_id;
+  if not found then raise exception 'Alumne inexistent.' using errcode = 'P0001'; end if;
+  if a.estat <> 'baixa' then
+    raise exception 'Només es poden eliminar alumnes de baixa. Dona''l de baixa primer.' using errcode = 'P0001';
+  end if;
+  delete from public.fitxatges where alumne_id = p_id;
+  get diagnostics n = row_count;
+  delete from public.alumnes where id = p_id;   -- PIN, dispositius i avisos s'esborren en cascada
+  return jsonb_build_object('num', a.num, 'nom', a.nom, 'fitxatges', n);
 end $$;
 
 create or replace function public.f_dispositiu_desvincular(p_id uuid, p_motiu text default null) returns void
@@ -1747,7 +1790,7 @@ grant select on public.config, public.formadors, public.cursos, public.periodes,
       public.excepcions, public.dispositiu_events, public.avisos, public.fitxatges, public.codi_dia,
       public.auditoria to authenticated;
 -- Columnes explícites: el front ha de fer select amb llista de columnes (no "*")
-grant select (id, curs_id, num, nom, alias_login, estat, data_inici, data_baixa, creat_el) on public.alumnes to authenticated;
+grant select (id, curs_id, num, nom, alias_login, estat, sense_acces, data_inici, data_baixa, creat_el) on public.alumnes to authenticated;
 grant select (id, alumne_id, info, estat, vinculat_el, ultim_us, desvinculat_el, desvinculat_motiu, desvinculat_per)
       on public.dispositius to authenticated;
 

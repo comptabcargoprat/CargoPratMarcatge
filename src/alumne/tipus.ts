@@ -3,7 +3,7 @@ import type { AuthAlumne } from '../lib/api'
 export type Marca = { tipus: 'ENTRADA' | 'SORTIDA'; hora: string }
 export type Estat = {
   canal: 'mobil' | 'pc'
-  alumne: { nom: string; curs: string | null }
+  alumne: { nom: string; curs: string | null; baixa?: boolean }
   avui: { dia: string; lectiu: boolean; tipus: string; motiu: string; hora_inici: string | null; hora_fi: string | null }
   marques_avui: Marca[]
   dins: boolean
@@ -19,7 +19,7 @@ export type Vista = 'menu' | 'avis' | 'historial' | 'avisos'
 export type PreAvis = { categoria?: string; marca?: 'ENTRADA' | 'SORTIDA' }
 
 /** Codis que volen dir «ja no tens accés»: cal tornar a resoldre l'entrada. */
-export const CODIS_PERDUT = ['QR_CADUCAT', 'NO_VINCULAT', 'AUTH', 'CREDENCIALS', 'BLOQUEJAT']
+export const CODIS_PERDUT = ['QR_CADUCAT', 'NO_VINCULAT', 'AUTH', 'CREDENCIALS', 'BLOQUEJAT', 'BAIXA_SENSE_ACCES']
 
 export type CtxSessio = { auth: AuthAlumne; onPerdut: (codi: string, missatge: string) => void }
 

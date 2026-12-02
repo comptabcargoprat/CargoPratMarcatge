@@ -209,12 +209,14 @@ begin
   perform pg_temp.ara('2026-11-25 09:00:00+01');
   r := public.alumne_fitxar(pg_temp.auth_m(4), 'SORTIDA'); assert r->>'codi' = 'SENSE_ENTRADA', 'TS11 ' || r::text; raise notice 'OK TS11';
   -- TS8 baixa
-  update public.alumnes set estat = 'baixa' where id = a5;
+  update public.alumnes set estat = 'baixa', sense_acces = true where id = a5;
   r := public.alumne_vincular(v_porta, 'Elna Baixa', '4321', pg_temp.dev(5));
-  assert r->>'codi' = 'CREDENCIALS', 'TS8 ' || r::text;
-  update public.alumnes set estat = 'baixa' where id = a4;
-  r := public.alumne_fitxar(pg_temp.auth_m(4), 'ENTRADA'); assert r->>'codi' = 'NO_VINCULAT', 'TS8b ' || r::text; raise notice 'OK TS8';
-  update public.alumnes set estat = 'actiu' where id = a4;
+  assert r->>'codi' = 'BAIXA_SENSE_ACCES', 'TS8 ' || r::text;
+  r := public.alumne_vincular(v_porta, 'Elna Baixa', '0001', pg_temp.dev(5));
+  assert r->>'codi' = 'CREDENCIALS', 'TS8 PIN erroni no revela la baixa ' || r::text;
+  update public.alumnes set estat = 'baixa', sense_acces = true where id = a4;
+  r := public.alumne_fitxar(pg_temp.auth_m(4), 'ENTRADA'); assert r->>'codi' = 'BAIXA_SENSE_ACCES', 'TS8b ' || r::text; raise notice 'OK TS8';
+  update public.alumnes set estat = 'actiu', sense_acces = false where id = a4;
   -- QR regenerat
   r := public.alumne_fitxar(jsonb_build_object('canal','mobil','token','caducat','dispositiu',pg_temp.dev(1)), 'ENTRADA');
   assert r->>'codi' = 'QR_CADUCAT', 'QR'; raise notice 'OK QR1';
@@ -303,6 +305,54 @@ begin
   assert public.f_primer_dia_lectiu(c) = date '2026-11-23', 'TS20 avui inclòs';
   assert public.f_primer_dia_lectiu((select buit from fx)) is null, 'TS20 curs sense períodes';
   raise notice 'OK TS13-TS20';
+end $$;
+
+-- TS21-TS24: baixa amb accés (consulta i avisos, no marca), baixa sense accés i eliminació
+do $$
+declare
+  c uuid := (select curs from fx); v_porta text; r jsonb; a uuid; b uuid; p jsonb; v_pin text; n int;
+begin
+  select token_porta into v_porta from public.config where id = 1;
+  perform pg_temp.ara('2026-11-23 10:00:00+01');
+  a := pg_temp.alumne('Berta Baixa Oberta', c);
+  update public.alumnes set data_inici = '2026-09-08' where id = a;
+  perform public.f_alumne_desar(a, 'Berta Baixa Oberta', c, date '2026-09-08', date '2026-11-20', 'baixa', false);
+  -- Amb accés: vincula, veu l'estat, no pot marcar, sí pot consultar historial i enviar avís
+  r := public.alumne_vincular(v_porta, 'Berta Baixa Oberta', '4321', pg_temp.dev(7));
+  assert (r->>'ok')::boolean, 'TS21 vincular ' || r::text;
+  r := public.alumne_estat(pg_temp.auth_m(7));
+  assert (r->>'ok')::boolean and (r->'alumne'->>'baixa')::boolean and not (r->'avui'->>'lectiu')::boolean, 'TS21 estat ' || r::text;
+  r := public.alumne_fitxar(pg_temp.auth_m(7), 'ENTRADA');
+  assert r->>'codi' = 'BAIXA', 'TS21 no marca ' || r::text;
+  r := public.alumne_historial(pg_temp.auth_m(7), '2026-11-01', '2026-11-20');
+  assert (r->>'ok')::boolean, 'TS21 historial ' || r::text;
+  r := public.alumne_avis_crear(pg_temp.auth_m(7), '2026-11-20', 'altres', 'Incidència de prova');
+  assert (r->>'ok')::boolean, 'TS21 avís ' || r::text;
+  -- Marcada «sense accés»: missatge clar, per mòbil i per PC
+  perform public.f_alumne_desar(a, 'Berta Baixa Oberta', c, date '2026-09-08', date '2026-11-20', 'baixa', true);
+  r := public.alumne_estat(pg_temp.auth_m(7));
+  assert r->>'codi' = 'BAIXA_SENSE_ACCES' and r->>'missatge' like 'Usuari de baixa%', 'TS22 mòbil ' || r::text;
+  r := public.alumne_estat(jsonb_build_object('canal', 'pc', 'token', (select token_pc from public.config where id = 1), 'alias', 'Berta Baixa Oberta', 'pin', '4321'));
+  assert r->>'codi' = 'BAIXA_SENSE_ACCES', 'TS22 PC ' || r::text;
+  -- Reactivar l'alumne esborra la marca «sense accés»
+  perform public.f_alumne_desar(a, 'Berta Baixa Oberta', c, date '2026-09-08', null, 'actiu', true);
+  assert (select sense_acces from public.alumnes where id = a) = false, 'TS22 reactivar neteja sense_acces';
+  -- Eliminar: només de baixa i només admin
+  begin perform public.f_alumne_esborrar(a); raise exception 'FALLA TS23';
+  exception when raise_exception then assert sqlerrm like 'Només es poden eliminar alumnes de baixa%', 'TS23 ' || sqlerrm; end;
+  perform public.f_alumne_desar(a, 'Berta Baixa Oberta', c, date '2026-09-08', date '2026-11-20', 'baixa', false);
+  perform pg_temp.marca(a, 'ENTRADA', '2026-11-18 08:00:00+01');
+  perform pg_temp.marca(a, 'SORTIDA', '2026-11-18 14:00:00+01');
+  r := public.f_alumne_esborrar(a);
+  assert (r->>'fitxatges')::int = 2 and r->>'nom' = 'Berta Baixa Oberta', 'TS23 ' || r::text;
+  assert not exists (select 1 from public.alumnes where id = a)
+     and not exists (select 1 from public.fitxatges where alumne_id = a)
+     and not exists (select 1 from public.alumne_pin where alumne_id = a)
+     and not exists (select 1 from public.dispositius where alumne_id = a)
+     and not exists (select 1 from public.avisos where alumne_id = a), 'TS23 tot esborrat';
+  begin perform public.f_alumne_esborrar(a); raise exception 'FALLA TS23b';
+  exception when raise_exception then assert sqlerrm = 'Alumne inexistent.', 'TS23b ' || sqlerrm; end;
+  raise notice 'OK TS21-TS23';
 end $$;
 
 -- ---------------------------------------------------------------------

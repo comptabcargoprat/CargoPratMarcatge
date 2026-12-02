@@ -7,17 +7,19 @@ import { imprimeixZona } from '../lib/imprimeix'
 import { supabase } from '../lib/supabase'
 import { Badge, Button, CampData, DataTable, Empty, ErrorState, Field, Modal, Select, Spinner, Tabs, useToast } from '../ui'
 import { missatge } from './calTipus'
+import { useAuth } from './Auth'
+import { Confirma } from './Confirma'
 import { useCursos, type Curs } from './Cursos'
 
-type Alumne = { id: string; curs_id: string | null; num: number; nom: string; estat: 'actiu' | 'baixa'; data_inici: string | null; data_baixa: string | null }
+type Alumne = { id: string; curs_id: string | null; num: number; nom: string; estat: 'actiu' | 'baixa'; sense_acces: boolean; data_inici: string | null; data_baixa: string | null }
 type Resum = { pct_assistencia: number; saldo_minuts: number }
 type Creat = { id: string; num: number; nom: string; pin: string }
 type Rebutjat = { linia: number; nom: string; motiu: string }
 type Resultat = { creats: Creat[]; rebutjats: Rebutjat[]; cursNom: string }
 type Duplicat = { nom: string; repetit_llista: boolean; existents: { id: string; num: number; nom: string; curs: string | null; estat: string }[] }
-type FormEd = { id: string; nom: string; nomOriginal: string; curs: string; cursOriginal: string; ini: string; estat: 'actiu' | 'baixa'; baixa: string }
+type FormEd = { id: string; nom: string; nomOriginal: string; curs: string; cursOriginal: string; ini: string; estat: 'actiu' | 'baixa'; baixa: string; senseAcces: boolean }
 
-const COLS = 'id,curs_id,num,nom,estat,data_inici,data_baixa'
+const COLS = 'id,curs_id,num,nom,estat,sense_acces,data_inici,data_baixa'
 const TOTS = '__tots'
 const CAP = '__cap'
 const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
@@ -26,8 +28,11 @@ const dataHora = (iso: string) => new Intl.DateTimeFormat('ca-ES', { timeZone: '
 // F2 · Alumnes: viuen independentment del curs. El selector de dalt filtra i serveix d'assignació per defecte.
 export default function Alumnes() {
   const { cursos, curs, carregat } = useCursos()
+  const { esAdmin } = useAuth()
   const avisa = useToast()
   const t = ca.alumnes
+  const [elimina, setElimina] = useState<Alumne | null>(null)
+  const [eliminant, setEliminant] = useState(false)
   const [triat, setTriat] = useState<string | null>(null)
   const filtreCurs = triat ?? curs?.id ?? TOTS
   const [llista, setLlista] = useState<Alumne[] | null>(null)
@@ -81,7 +86,7 @@ export default function Alumnes() {
   const obreEdicio = (a: Alumne, estat?: 'actiu' | 'baixa') =>
     setEdit({
       id: a.id, nom: a.nom, nomOriginal: a.nom, curs: a.curs_id ?? '', cursOriginal: a.curs_id ?? '', ini: a.data_inici ?? '',
-      estat: estat ?? a.estat, baixa: a.data_baixa ?? (estat === 'baixa' ? avuiIso() : ''),
+      estat: estat ?? a.estat, baixa: a.data_baixa ?? (estat === 'baixa' ? avuiIso() : ''), senseAcces: a.sense_acces,
     })
 
   return (
@@ -133,7 +138,15 @@ export default function Alumnes() {
                 ),
               },
               { clau: 'curs', titol: t.colCurs, cel: (a) => (a.curs_id ? nomCurs[a.curs_id] ?? '—' : <Badge to="ne">{t.senseCurs}</Badge>) },
-              { clau: 'estat', titol: t.colEstat, cel: (a) => <Badge to={a.estat === 'actiu' ? 'ok' : 'ne'}>{a.estat === 'actiu' ? t.actiu : t.baixa}</Badge> },
+              {
+                clau: 'estat', titol: t.colEstat,
+                cel: (a) => (
+                  <span className="inline-flex flex-wrap gap-1">
+                    <Badge to={a.estat === 'actiu' ? 'ok' : 'ne'}>{a.estat === 'actiu' ? t.actiu : t.baixa}</Badge>
+                    {a.estat === 'baixa' && a.sense_acces ? <Badge to="er">{t.senseAcces}</Badge> : null}
+                  </span>
+                ),
+              },
               { clau: 'assist', titol: t.colAssist, cel: (a) => (resums[a.id] ? `${resums[a.id].pct_assistencia} %` : '—') },
               { clau: 'saldo', titol: t.colSaldo, cel: (a) => (resums[a.id] ? <span className="hora">{saldo(resums[a.id].saldo_minuts)}</span> : '—') },
               {
@@ -143,6 +156,7 @@ export default function Alumnes() {
                     <Button variant="secundari" onClick={() => obreEdicio(a)}>{t.edita}</Button>
                     <Button variant="secundari" onClick={() => setPinPer(a)}>{t.pin}</Button>
                     <Button variant="fantasma" onClick={() => obreEdicio(a, a.estat === 'actiu' ? 'baixa' : 'actiu')}>{a.estat === 'actiu' ? t.donaBaixa : t.reactiva}</Button>
+                    {esAdmin && a.estat === 'baixa' ? <Button variant="perill" onClick={() => setElimina(a)}>{t.elimina}</Button> : null}
                   </span>
                 ),
               },
@@ -182,6 +196,29 @@ export default function Alumnes() {
           />
         ) : null}
       </Modal>
+
+      <Confirma
+        obert={elimina !== null}
+        titol={t.elimTitol}
+        text={elimina ? t.elimText(elimina.nom, elimina.num) : ''}
+        si={t.elimSi}
+        carregant={eliminant}
+        onNo={() => setElimina(null)}
+        onSi={async () => {
+          if (!elimina) return
+          setEliminant(true)
+          try {
+            const r = await rpcFormador<{ nom: string; fitxatges: number }>('f_alumne_esborrar', { p_id: elimina.id })
+            avisa('ok', t.elimFet(r.nom, r.fitxatges))
+            setElimina(null)
+            void carrega()
+          } catch (e) {
+            avisa('er', missatge(e, ca.comu.errorGeneric))
+            setElimina(null)
+          }
+          setEliminant(false)
+        }}
+      />
 
       <Modal obert={pinPer !== null} titol={pinPer ? t.pinTitol(pinPer.nom) : ''} onTanca={() => setPinPer(null)}>
         {pinPer ? <GestioPin a={pinPer} onTanca={() => setPinPer(null)} /> : null}
@@ -391,6 +428,7 @@ function FormEdicio({ f, cursos, onTanca, onFet }: { f: FormEd; cursos: Curs[]; 
       await rpcFormador('f_alumne_desar', {
         p_id: form.id, p_nom: form.nom.trim(), p_curs: form.curs || null, p_data_inici: form.curs ? form.ini : (form.ini || null),
         p_data_baixa: form.estat === 'baixa' ? form.baixa : null, p_estat: form.estat,
+        p_sense_acces: form.estat === 'baixa' && form.senseAcces,
       })
       onFet()
       return
@@ -430,6 +468,13 @@ function FormEdicio({ f, cursos, onTanca, onFet }: { f: FormEd; cursos: Curs[]; 
       {form.estat === 'baixa' ? (
         <>
           <CampData etiqueta={t.edBaixa} valor={form.baixa} error={errors.baixa} onCanvi={(v) => setForm({ ...form, baixa: v })} />
+          <label className="flex min-h-11 items-start gap-3">
+            <input type="checkbox" className="mt-1 h-5 w-5 accent-primari" checked={form.senseAcces} onChange={(e) => setForm({ ...form, senseAcces: e.target.checked })} />
+            <span>
+              <span className="block text-[15px] font-semibold">{t.edSenseAcces}</span>
+              <span className="block text-[13px] text-text2">{t.edSenseAccesAjuda}</span>
+            </span>
+          </label>
           <p className="text-[13px] text-text2">{t.edBaixaAvis}</p>
         </>
       ) : f.estat === 'baixa' ? (
