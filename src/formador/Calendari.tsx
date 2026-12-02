@@ -107,7 +107,7 @@ export default function Calendari() {
         />
       </div>
 
-      {pestanya === 'mes' ? <CalMes cursId={curs.id} versio={versio} onDia={(d) => setDia({ data: d, fixa: true })} /> : null}
+      {pestanya === 'mes' ? <CalMes cursId={curs.id} versio={versio} periodes={dades.periodes} festius={dades.festius} excepcions={dades.excepcions} onDia={(d) => setDia({ data: d, fixa: true })} /> : null}
       {pestanya === 'periodes' ? <CalPeriodes curs={curs} periodes={dades.periodes} onCanvi={canvi} /> : null}
       {pestanya === 'festius' ? (
         <CalFestius cursId={curs.id} festius={dades.festius} onNou={() => setDia({ data: '', fixa: false, estat: 'festiu' })} onEdita={(d) => setDia({ data: d, fixa: true })} onCanvi={canvi} />

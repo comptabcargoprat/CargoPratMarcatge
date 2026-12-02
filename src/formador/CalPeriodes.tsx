@@ -2,16 +2,16 @@ import { useState } from 'react'
 import { ca } from '../i18n/ca'
 import { rpcFormador } from '../lib/api'
 import { dataCurta, DIES_CURTS, hhmm, parteData } from '../lib/dates'
-import { Button, CampData, CampHora, DataTable, Empty, Field, Modal, useToast } from '../ui'
+import { Badge, Button, CampData, CampHora, DataTable, Empty, Field, Modal, SelectorColor, useToast } from '../ui'
 import { Confirma } from './Confirma'
-import { missatge, type Periode } from './calTipus'
+import { missatge, type Color, type Periode } from './calTipus'
 import type { Curs } from './Cursos'
 
 const minuts = (t: string) => {
   const [h, m] = t.split(':').map(Number)
   return h * 60 + m
 }
-type Form = { id: string | null; nom: string; ini: string; fi: string; dies: number[]; propi: boolean; hIni: string; hFi: string }
+type Form = { id: string | null; nom: string; ini: string; fi: string; dies: number[]; propi: boolean; hIni: string; hFi: string; color: Color | null; mostra: boolean }
 
 export function CalPeriodes({ curs, periodes, onCanvi }: { curs: Curs; periodes: Periode[]; onCanvi: () => void }) {
   const t = ca.calendari
@@ -26,13 +26,14 @@ export function CalPeriodes({ curs, periodes, onCanvi }: { curs: Curs; periodes:
     const m = /^(\d{4})\D+(\d{4})$/.exec(curs.any_academic.trim())
     const prop = periodes.length === 0 && m ? { ini: `${m[1]}-09-01`, fi: `${m[2]}-06-30` } : { ini: '', fi: '' }
     setErrors({})
-    setForm({ id: null, nom: '', ini: prop.ini, fi: prop.fi, dies: [1, 2, 3, 4, 5], propi: false, hIni: hhmm(curs.hora_inici), hFi: hhmm(curs.hora_fi) })
+    setForm({ id: null, nom: '', ini: prop.ini, fi: prop.fi, dies: [1, 2, 3, 4, 5], propi: false, hIni: hhmm(curs.hora_inici), hFi: hhmm(curs.hora_fi), color: null, mostra: false })
   }
   const edita = (p: Periode) => {
     setErrors({})
     setForm({
       id: p.id, nom: p.nom, ini: p.data_inici, fi: p.data_fi, dies: [...p.dies_setmana].sort(), propi: !!p.hora_inici,
       hIni: hhmm(p.hora_inici) || hhmm(curs.hora_inici), hFi: hhmm(p.hora_fi) || hhmm(curs.hora_fi),
+      color: p.color, mostra: p.mostra_nom,
     })
   }
 
@@ -54,6 +55,7 @@ export function CalPeriodes({ curs, periodes, onCanvi }: { curs: Curs; periodes:
       await rpcFormador('f_periode_desar', {
         p_id: form.id, p_curs: curs.id, p_nom: form.nom.trim(), p_inici: form.ini, p_fi: form.fi, p_dies: [...form.dies].sort(),
         p_hora_inici: form.propi ? form.hIni : null, p_hora_fi: form.propi ? form.hFi : null,
+        p_color: form.color, p_mostra_nom: form.mostra,
       })
       avisa('ok', t.perDesat)
       setForm(null)
@@ -93,7 +95,7 @@ export function CalPeriodes({ curs, periodes, onCanvi }: { curs: Curs; periodes:
           files={periodes}
           id={(p) => p.id}
           columnes={[
-            { clau: 'nom', titol: t.perColNom, cel: (p) => <span className="font-semibold">{p.nom}</span> },
+            { clau: 'nom', titol: t.perColNom, cel: (p) => (p.color ? <Badge to={p.color}>{p.nom}</Badge> : <span className="font-semibold">{p.nom}</span>) },
             { clau: 'dates', titol: t.perColDates, cel: (p) => `${dataCurta(p.data_inici)} – ${dataCurta(p.data_fi)}` },
             { clau: 'dies', titol: t.perColDies, cel: (p) => <span className="hora">{diesText(p)}</span> },
             { clau: 'horari', titol: t.perColHorari, cel: (p) => (p.hora_inici ? <span className="hora">{hhmm(p.hora_inici)}–{hhmm(p.hora_fi)}</span> : t.perHorariBase) },
@@ -144,6 +146,11 @@ export function CalPeriodes({ curs, periodes, onCanvi }: { curs: Curs; periodes:
                 <CampHora etiqueta={t.perHoraFi} valor={form.hFi} error={errors.hora} onCanvi={(v) => setForm({ ...form, hFi: v })} />
               </div>
             ) : null}
+            <SelectorColor valor={form.color} onCanvi={(c) => setForm({ ...form, color: c })} />
+            <label className="flex min-h-11 items-start gap-3">
+              <input type="checkbox" className="mt-1 h-5 w-5 accent-primari" checked={form.mostra} onChange={(e) => setForm({ ...form, mostra: e.target.checked })} />
+              <span className="block text-[15px] font-semibold">{t.mostraNomPeriode}</span>
+            </label>
             <div className="flex flex-wrap justify-end gap-2">
               <Button variant="secundari" onClick={() => setForm(null)}>{ca.comu.cancela}</Button>
               <Button carregant={desant} onClick={() => void desa()}>{ca.comu.desa}</Button>

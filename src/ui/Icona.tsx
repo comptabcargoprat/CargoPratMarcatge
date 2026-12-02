@@ -1,4 +1,4 @@
-export type NomIcona = 'ok' | 'rellotge' | 'alerta' | 'espera' | 'info' | 'punt' | 'tanca'
+export type NomIcona = 'ok' | 'rellotge' | 'alerta' | 'espera' | 'info' | 'punt' | 'tanca' | 'calendari'
 
 const TRACES: Record<NomIcona, string> = {
   ok: 'M5 13l4 4L19 7',
@@ -8,6 +8,7 @@ const TRACES: Record<NomIcona, string> = {
   info: 'M12 11v6m0-10v.01M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
   punt: 'M12 12m-2 0a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
   tanca: 'M6 6l12 12M18 6L6 18',
+  calendari: 'M8 3v3m8-3v3M4 9.5h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z',
 }
 
 export function Icona({ nom, className = 'h-4 w-4' }: { nom: NomIcona; className?: string }) {

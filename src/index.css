@@ -107,6 +107,9 @@ input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-dat
   background-repeat: no-repeat; background-position: right 0.75rem center; background-size: 1.1rem;
 }
 
+/* Variant compacta per als camps de data: més lloc per al mes i l'any */
+.camp-select.compacte { padding-inline: 0.625rem 1.75rem; background-position: right 0.5rem center; background-size: 1rem; }
+
 /* Impressió d'una zona concreta (p. ex. el QR de la porta): només es veu .zona-impressio */
 .zona-impressio { display: none; }
 @media print {
@@ -114,4 +117,9 @@ input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-dat
   body.imprimint-zona .zona-impressio { display: block; position: absolute; inset: 0 0 auto 0; text-align: center; padding: 2cm 1cm; }
   body.imprimint-zona .zona-impressio, body.imprimint-zona .zona-impressio * { visibility: visible !important; }
   .zona-impressio .qr-gran { margin: 1cm auto; }
+  .zona-impressio .logo-cartell { display: block; margin: 0.8cm auto 0; height: 3.5cm; width: auto; }
+  .zona-impressio.llista { text-align: left; }
+  .zona-impressio.llista table { width: 100%; border-collapse: collapse; margin-top: 0.8cm; }
+  .zona-impressio.llista th, .zona-impressio.llista td { border-bottom: 1px solid #999; padding: 0.25cm 0.2cm; text-align: left; font-size: 12pt; }
+  .zona-impressio.llista td.pin { font-family: 'JetBrains Mono', monospace; font-size: 14pt; letter-spacing: 0.15em; }
 }

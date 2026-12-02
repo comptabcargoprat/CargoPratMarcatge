@@ -77,7 +77,7 @@ export default function Login() {
       <Tema mode="clar">
         <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-6 p-4">
           <div className="text-center">
-            <Logo />
+            <Logo mida="login" />
             <h1 className="mt-4 text-2xl font-bold">{t.novaTitol}</h1>
             {formador ? <p className="mt-1 text-text2">{formador.email}</p> : null}
           </div>
@@ -94,7 +94,7 @@ export default function Login() {
     <Tema mode="clar">
       <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-6 p-4">
         <div className="text-center">
-          <Logo />
+          <Logo mida="login" />
           <h1 className="mt-4 text-2xl font-bold">{pas === 'pass' ? t.loginTitol : t.recuperaTitol}</h1>
         </div>
         <Card>

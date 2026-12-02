@@ -34,3 +34,4 @@ export const MESOS = Array.from({ length: 12 }, (_, i) =>
 /** Dies de la setmana, dilluns primer. */
 export const DIES_CURTS = ['dl', 'dt', 'dc', 'dj', 'dv', 'ds', 'dg']
 export const hhmm = (t: string | null | undefined) => (t ? t.slice(0, 5) : '')
+export const diesEntre = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000)

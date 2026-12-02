@@ -3,6 +3,7 @@ import { ca } from '../i18n/ca'
 import { Empty, Logo, Select, Tema, ToastProvider } from '../ui'
 import { useAuth } from './Auth'
 import { CursosProvider, useCursos } from './Cursos'
+import Alumnes from './Alumnes'
 import Calendari from './Calendari'
 import Compte from './Compte'
 import Configuracio from './Configuracio'
@@ -61,7 +62,7 @@ export default function Consola() {
         <ToastProvider>
           <div className="flex min-h-dvh">
             <nav aria-label={ca.formador.barraLateral} className="no-imprimir hidden w-56 shrink-0 flex-col gap-1 border-r border-vora bg-targeta p-3 md:flex">
-              <div className="mb-3 px-1"><Logo /></div>
+              <div className="mb-3 px-1"><Logo mida="menu" /></div>
               {items.map((i) => (
                 <NavLink key={i.ruta} to={`/formador/${i.ruta}`} className={classeNav}>
                   {ca.formador.nav[i.clau]}
@@ -70,7 +71,7 @@ export default function Consola() {
             </nav>
             <div className="flex min-w-0 flex-1 flex-col">
               <header className="no-imprimir flex items-center justify-between gap-3 border-b border-vora bg-targeta px-4 py-2">
-                <span className="md:hidden"><Logo /></span>
+                <span className="md:hidden"><Logo mida="menu" /></span>
                 <span className="hidden text-[13px] font-semibold text-text2 md:block">{ca.formador.cursTriat}</span>
                 <SelectorCurs />
               </header>
@@ -81,7 +82,8 @@ export default function Consola() {
                   <Route path="compte" element={<Compte />} />
                   <Route path="cursos" element={<GestioCursos />} />
                   <Route path="calendari" element={<Calendari />} />
-                  {ITEMS.filter((i) => !['configuracio', 'compte', 'cursos', 'calendari'].includes(i.clau)).map((i) => (
+                  <Route path="alumnes" element={<Alumnes />} />
+                  {ITEMS.filter((i) => !['configuracio', 'compte', 'cursos', 'calendari', 'alumnes'].includes(i.clau)).map((i) => (
                     <Route key={i.ruta} path={`${i.ruta}/*`} element={<Properament clau={i.clau} />} />
                   ))}
                   <Route path="*" element={<Navigate to="avui" replace />} />

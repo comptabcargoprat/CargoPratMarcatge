@@ -3,7 +3,7 @@ import { ca } from '../i18n/ca'
 import { rpcFormador } from '../lib/api'
 import { avuiIso, dowIso, hhmm, iso, nomMes } from '../lib/dates'
 import { Badge, Button, ErrorState, Spinner } from '../ui'
-import { CLASSES_TO, TO_TIPUS, type DiaMes } from './calTipus'
+import { CLASSES_TO, presentacio, TO_TIPUS, type DiaMes, type Excepcio, type Festiu, type Periode } from './calTipus'
 
 const LLEGENDA = ['lectiu', 'festiu', 'no_lectiu', 'horari_especial', 'lectiu_extra']
 
@@ -12,7 +12,9 @@ function Horari({ d }: { d: DiaMes }) {
 }
 
 /** Vista mensual (F7): quadrícula a escriptori, llista a mòbil. Clicar un dia n'obre el formulari. */
-export function CalMes({ cursId, versio, onDia }: { cursId: string; versio: number; onDia: (data: string) => void }) {
+export function CalMes({ cursId, versio, periodes, festius, excepcions, onDia }: {
+  cursId: string; versio: number; periodes: Periode[]; festius: Festiu[]; excepcions: Excepcio[]; onDia: (data: string) => void
+}) {
   const t = ca.calendari
   const avui = avuiIso()
   const [a, setA] = useState(() => Number(avui.slice(0, 4)))
@@ -71,7 +73,7 @@ export function CalMes({ cursId, versio, onDia }: { cursId: string; versio: numb
               {Array.from({ length: buits }, (_, i) => <div key={`b${i}`} />)}
               {dies.map((d) => {
                 const n = Number(d.dia.slice(8))
-                const to = TO_TIPUS[d.tipus] ?? 'ne'
+                const { to, nom } = presentacio(d, periodes, festius, excepcions)
                 const marcat = poden(d)
                 return (
                   <button
@@ -85,6 +87,7 @@ export function CalMes({ cursId, versio, onDia }: { cursId: string; versio: numb
                       <>
                         <span className="block text-[13px] font-semibold leading-tight">{t.tipus[d.tipus]}</span>
                         <Horari d={d} />
+                        {nom ? <span className="mt-0.5 line-clamp-2 block text-[13px] leading-tight">{nom}</span> : null}
                       </>
                     ) : (
                       <span className="sr-only">{t.tipus[d.tipus]}</span>
@@ -98,7 +101,7 @@ export function CalMes({ cursId, versio, onDia }: { cursId: string; versio: numb
           {/* Mòbil: una fila per dia */}
           <ul className="grid gap-1 md:hidden">
             {dies.map((d) => {
-              const to = TO_TIPUS[d.tipus] ?? 'ne'
+              const { to, nom } = presentacio(d, periodes, festius, excepcions)
               const n = Number(d.dia.slice(8))
               const dn = t.dies[dowIso(d.dia) - 1]
               return (
@@ -108,7 +111,10 @@ export function CalMes({ cursId, versio, onDia }: { cursId: string; versio: numb
                     onClick={() => onDia(d.dia)}
                     className={`flex min-h-12 w-full items-center justify-between gap-3 rounded-xl border px-3 text-left ${poden(d) ? 'border-vora bg-targeta' : 'border-vora bg-elevat text-text2'} ${d.dia === avui ? 'ring-2 ring-marca' : ''}`}
                   >
-                    <span className="text-[15px]"><span className="font-bold">{n}</span> {dn.toLowerCase()}</span>
+                    <span className="min-w-0 text-[15px]">
+                      <span className="font-bold">{n}</span> {dn.toLowerCase()}
+                      {nom ? <span className="block truncate text-[13px] text-text2">{nom}</span> : null}
+                    </span>
                     <span className="flex items-center gap-2">
                       <Horari d={d} />
                       <Badge to={to}>{t.tipus[d.tipus]}</Badge>
@@ -122,6 +128,7 @@ export function CalMes({ cursId, versio, onDia }: { cursId: string; versio: numb
           <div className="flex flex-wrap items-center gap-2" aria-label={t.llegenda}>
             <span className="text-[13px] font-semibold text-text2">{t.llegenda}:</span>
             {LLEGENDA.map((k) => <Badge key={k} to={TO_TIPUS[k]}>{t.tipus[k]}</Badge>)}
+            <span className="text-[13px] text-text2">{t.llegendaColors}</span>
           </div>
         </>
       )}

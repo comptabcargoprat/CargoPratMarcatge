@@ -278,6 +278,7 @@ export default function Configuracio() {
         <p className="mt-2 text-lg">{t.qrImpText}</p>
         <div className="qr-gran"><Qr text={enllacPorta(cfg.token_porta)} mida={480} etiqueta={t.cfgQrTitol} /></div>
         <p className="text-lg font-semibold">{cfg.nom_centre}</p>
+        <img src={`${import.meta.env.BASE_URL}logo.png`} alt={ca.comu.logoAlt} className="logo-cartell" onError={(e) => { e.currentTarget.style.display = 'none' }} />
       </div>
 
       <Modal obert={regenera !== null} titol={regenera === 'pc' ? t.cfgRegeneraPc : t.cfgRegeneraQr} onTanca={() => setRegenera(null)}>

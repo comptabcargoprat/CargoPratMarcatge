@@ -39,8 +39,8 @@ export function CalFestius({ cursId, festius, onNou, onEdita, onCanvi }: {
           id={(f) => f.data}
           columnes={[
             { clau: 'data', titol: t.festColData, cel: (f) => <span className="font-semibold">{dataCurta(f.data)}</span> },
-            { clau: 'nom', titol: t.festColNom, cel: (f) => f.nom },
-            { clau: 'tipus', titol: t.festColTipus, cel: (f) => <Badge to={TO_TIPUS[f.tipus]}>{t.tipus[f.tipus]}</Badge> },
+            { clau: 'nom', titol: t.festColNom, cel: (f) => (f.color ? <Badge to={f.color}>{f.nom}</Badge> : f.nom) },
+            { clau: 'tipus', titol: t.festColTipus, cel: (f) => <Badge to={f.color ?? TO_TIPUS[f.tipus]}>{t.tipus[f.tipus]}</Badge> },
             {
               clau: 'accions', titol: '', dreta: true,
               cel: (f) => (
@@ -91,7 +91,7 @@ export function CalExcepcions({ cursId, excepcions, onNou, onEdita, onCanvi }: {
           id={(x) => x.data}
           columnes={[
             { clau: 'data', titol: t.excColData, cel: (x) => <span className="font-semibold">{dataCurta(x.data)}</span> },
-            { clau: 'tipus', titol: t.excColTipus, cel: (x) => <Badge to={TO_TIPUS[x.tipus]}>{t.tipus[x.tipus]}</Badge> },
+            { clau: 'tipus', titol: t.excColTipus, cel: (x) => <Badge to={x.color ?? TO_TIPUS[x.tipus]}>{t.tipus[x.tipus]}</Badge> },
             { clau: 'horari', titol: t.excColHorari, cel: (x) => (x.hora_inici ? <span className="hora">{hhmm(x.hora_inici)}–{hhmm(x.hora_fi)}</span> : '—') },
             { clau: 'motiu', titol: t.excColMotiu, cel: (x) => x.motiu ?? '—' },
             {
