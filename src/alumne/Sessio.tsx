@@ -32,7 +32,7 @@ export default function Sessio({
   const obre = (v: Vista, p: PreAvis = {}) => { setPre(p); setVista(v) }
 
   return (
-    <Pagina curs={estat.alumne.curs}>
+    <Pagina curs={estat.alumne.curs ?? undefined}>
       {vista === 'menu' && <Menu ctx={ctx} estat={estat} onRefresca={refresca} onObre={obre} onTanca={onTanca} />}
       {vista === 'avis' && <Avis ctx={ctx} estat={estat} pre={pre} onEnrere={torna} />}
       {vista === 'historial' && <Historial ctx={ctx} estat={estat} onEnrere={torna} />}

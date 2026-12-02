@@ -1,31 +1,35 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ca } from '../i18n/ca'
 import { rpcFormador } from '../lib/api'
 import { avuiIso, dataCurta } from '../lib/dates'
 import { saldo } from '../lib/format'
 import { imprimeixZona } from '../lib/imprimeix'
 import { supabase } from '../lib/supabase'
-import { Badge, Button, CampData, DataTable, Empty, ErrorState, Field, Modal, Spinner, Tabs, useToast } from '../ui'
+import { Badge, Button, CampData, DataTable, Empty, ErrorState, Field, Modal, Select, Spinner, Tabs, useToast } from '../ui'
 import { missatge } from './calTipus'
-import { Confirma } from './Confirma'
-import { useCursos } from './Cursos'
+import { useCursos, type Curs } from './Cursos'
 
-type Alumne = { id: string; curs_id: string; nom: string; estat: 'actiu' | 'baixa'; data_inici: string | null; data_baixa: string | null }
+type Alumne = { id: string; curs_id: string | null; num: number; nom: string; estat: 'actiu' | 'baixa'; data_inici: string | null; data_baixa: string | null }
 type Resum = { pct_assistencia: number; saldo_minuts: number }
-type Creat = { id: string; nom: string; pin: string }
+type Creat = { id: string; num: number; nom: string; pin: string }
 type Rebutjat = { linia: number; nom: string; motiu: string }
-type Resultat = { titol: string; creats: Creat[]; rebutjats: Rebutjat[] }
-type FormEd = { id: string; nom: string; ini: string; estat: 'actiu' | 'baixa'; baixa: string }
+type Resultat = { creats: Creat[]; rebutjats: Rebutjat[]; cursNom: string }
+type Duplicat = { nom: string; repetit_llista: boolean; existents: { id: string; num: number; nom: string; curs: string | null; estat: string }[] }
+type FormEd = { id: string; nom: string; nomOriginal: string; curs: string; cursOriginal: string; ini: string; estat: 'actiu' | 'baixa'; baixa: string }
 
-const COLS = 'id,curs_id,nom,estat,data_inici,data_baixa'
+const COLS = 'id,curs_id,num,nom,estat,data_inici,data_baixa'
+const TOTS = '__tots'
+const CAP = '__cap'
 const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+const dataHora = (iso: string) => new Intl.DateTimeFormat('ca-ES', { timeZone: 'Europe/Madrid', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso))
 
-// F2 · Alumnes del curs triat (formador i admin)
+// F2 · Alumnes: viuen independentment del curs. El selector de dalt filtra i serveix d'assignació per defecte.
 export default function Alumnes() {
-  const { curs, carregat } = useCursos()
+  const { cursos, curs, carregat } = useCursos()
   const avisa = useToast()
   const t = ca.alumnes
-  const cursId = curs?.id ?? ''
+  const [triat, setTriat] = useState<string | null>(null)
+  const filtreCurs = triat ?? curs?.id ?? TOTS
   const [llista, setLlista] = useState<Alumne[] | null>(null)
   const [resums, setResums] = useState<Record<string, Resum>>({})
   const [error, setError] = useState('')
@@ -36,20 +40,25 @@ export default function Alumnes() {
   const [edit, setEdit] = useState<FormEd | null>(null)
   const [pinPer, setPinPer] = useState<Alumne | null>(null)
 
+  const nomCurs = useMemo(() => Object.fromEntries(cursos.map((c) => [c.id, c.nom])), [cursos])
+
   const carrega = useCallback(async () => {
-    if (!cursId) return
-    const r = await supabase.from('alumnes').select(COLS).eq('curs_id', cursId).order('nom')
+    let q = supabase.from('alumnes').select(COLS).order('nom')
+    if (filtreCurs === CAP) q = q.is('curs_id', null)
+    else if (filtreCurs !== TOTS) q = q.eq('curs_id', filtreCurs)
+    const r = await q
     if (r.error) return setError(r.error.message)
     setError('')
     setLlista(r.data as Alumne[])
-    // Els totals són un afegit: si fallen, la llista es mostra igualment
+    // Totals només d'un curs concret; són un afegit: si fallen, la llista es mostra igualment
+    if (filtreCurs === TOTS || filtreCurs === CAP) return setResums({})
     try {
-      const rows = await rpcFormador<{ alumne_id: string; totals: Resum }[]>('f_resum_curs', { p_curs: cursId })
+      const rows = await rpcFormador<{ alumne_id: string; totals: Resum }[]>('f_resum_curs', { p_curs: filtreCurs })
       setResums(Object.fromEntries(rows.map((x) => [x.alumne_id, x.totals])))
     } catch {
       setResums({})
     }
-  }, [cursId])
+  }, [filtreCurs])
 
   useEffect(() => {
     setLlista(null)
@@ -58,28 +67,22 @@ export default function Alumnes() {
 
   const visibles = useMemo(() => {
     const q = norm(cerca.trim())
-    return (llista ?? []).filter((a) => (filtre === 'tots' || (filtre === 'actius' ? a.estat === 'actiu' : a.estat === 'baixa')) && (!q || norm(a.nom).includes(q)))
+    return (llista ?? []).filter(
+      (a) =>
+        (filtre === 'tots' || (filtre === 'actius' ? a.estat === 'actiu' : a.estat === 'baixa')) &&
+        (!q || norm(a.nom).includes(q) || String(a.num) === q.replace('#', '')),
+    )
   }, [llista, filtre, cerca])
 
   if (!carregat) return <Spinner etiqueta={ca.comu.carregant} />
-  if (!curs) return <Empty titol={ca.formador.senseCursos} text={ca.formador.senseCursosText} />
   if (error) return <ErrorState titol={t.errorCarrega} detall={error} onReintenta={() => void carrega()} />
-  if (!llista) return <Spinner etiqueta={ca.comu.carregant} />
 
+  const cursInicialAlta = filtreCurs === TOTS || filtreCurs === CAP ? '' : filtreCurs
   const obreEdicio = (a: Alumne, estat?: 'actiu' | 'baixa') =>
-    setEdit({ id: a.id, nom: a.nom, ini: a.data_inici ?? '', estat: estat ?? a.estat, baixa: a.data_baixa ?? (estat === 'baixa' ? avuiIso() : '') })
-
-  const reseteja = async () => {
-    if (!pinPer) return
-    const a = pinPer
-    setPinPer(null)
-    try {
-      const pin = await rpcFormador<string>('f_alumne_pin_reset', { p_id: a.id })
-      setResultat({ titol: t.pinNou(a.nom), creats: [{ id: a.id, nom: a.nom, pin }], rebutjats: [] })
-    } catch (e) {
-      avisa('er', missatge(e, ca.comu.errorGeneric))
-    }
-  }
+    setEdit({
+      id: a.id, nom: a.nom, nomOriginal: a.nom, curs: a.curs_id ?? '', cursOriginal: a.curs_id ?? '', ini: a.data_inici ?? '',
+      estat: estat ?? a.estat, baixa: a.data_baixa ?? (estat === 'baixa' ? avuiIso() : ''),
+    })
 
   return (
     <div className="grid gap-4">
@@ -91,52 +94,61 @@ export default function Alumnes() {
         </div>
       </div>
 
-      {llista.length === 0 ? (
+      <div className="flex flex-wrap items-end gap-3">
+        <Select etiqueta={t.filtreCurs} value={filtreCurs} onChange={(e) => setTriat(e.target.value)} className="w-full sm:w-72">
+          <option value={TOTS}>{t.totsCursos}</option>
+          {cursos.map((c) => <option key={c.id} value={c.id}>{c.nom}{c.actiu ? '' : ' (inactiu)'}</option>)}
+          <option value={CAP}>{t.senseCurs}</option>
+        </Select>
+        <Field className="min-w-48 flex-1" etiqueta={t.cerca} type="search" value={cerca} onChange={(e) => setCerca(e.target.value)} />
+        <div className="overflow-x-auto" aria-label={t.filtre}>
+          <Tabs
+            pestanyes={[{ id: 'actius', etiqueta: t.actius }, { id: 'baixes', etiqueta: t.baixes }, { id: 'tots', etiqueta: t.tots }]}
+            actiu={filtre}
+            onCanvi={setFiltre}
+          />
+        </div>
+      </div>
+
+      {!llista ? (
+        <Spinner etiqueta={ca.comu.carregant} />
+      ) : llista.length === 0 ? (
         <Empty titol={t.buit} text={t.buitText} accio={<Button onClick={() => setAlta('llista')}>{t.importa}</Button>} />
+      ) : visibles.length === 0 ? (
+        <Empty titol={t.sensePerFiltre} />
       ) : (
         <>
-          <div className="flex flex-wrap items-end gap-3">
-            <Field className="min-w-56 flex-1" etiqueta={t.cerca} type="search" value={cerca} onChange={(e) => setCerca(e.target.value)} />
-            <div className="overflow-x-auto" aria-label={t.filtre}>
-              <Tabs
-                pestanyes={[{ id: 'actius', etiqueta: t.actius }, { id: 'baixes', etiqueta: t.baixes }, { id: 'tots', etiqueta: t.tots }]}
-                actiu={filtre}
-                onCanvi={setFiltre}
-              />
-            </div>
-          </div>
-          {visibles.length === 0 ? (
-            <Empty titol={t.sensePerFiltre} />
-          ) : (
-            <DataTable
-              files={visibles}
-              id={(a) => a.id}
-              columnes={[
-                {
-                  clau: 'nom', titol: t.colNom,
-                  cel: (a) => (
-                    <span className="inline-flex flex-wrap items-center gap-2">
-                      <span className="font-semibold">{a.nom}</span>
-                      {!a.data_inici ? <Badge to="av">{t.sensInici}</Badge> : null}
-                    </span>
-                  ),
-                },
-                { clau: 'estat', titol: t.colEstat, cel: (a) => <Badge to={a.estat === 'actiu' ? 'ok' : 'ne'}>{a.estat === 'actiu' ? t.actiu : t.baixa}</Badge> },
-                { clau: 'assist', titol: t.colAssist, cel: (a) => (resums[a.id] ? `${resums[a.id].pct_assistencia} %` : '—') },
-                { clau: 'saldo', titol: t.colSaldo, cel: (a) => (resums[a.id] ? <span className="hora">{saldo(resums[a.id].saldo_minuts)}</span> : '—') },
-                {
-                  clau: 'accions', titol: t.colAccions, dreta: true,
-                  cel: (a) => (
-                    <span className="inline-flex flex-wrap justify-end gap-2">
-                      <Button variant="secundari" onClick={() => obreEdicio(a)}>{t.edita}</Button>
-                      <Button variant="secundari" onClick={() => setPinPer(a)}>{t.pin}</Button>
-                      <Button variant="fantasma" onClick={() => obreEdicio(a, a.estat === 'actiu' ? 'baixa' : 'actiu')}>{a.estat === 'actiu' ? t.donaBaixa : t.reactiva}</Button>
-                    </span>
-                  ),
-                },
-              ]}
-            />
-          )}
+          <DataTable
+            files={visibles}
+            id={(a) => a.id}
+            columnes={[
+              { clau: 'num', titol: t.colNum, cel: (a) => <span className="hora">#{a.num}</span> },
+              {
+                clau: 'nom', titol: t.colNom,
+                cel: (a) => (
+                  <span className="inline-flex flex-wrap items-center gap-2">
+                    <span className="font-semibold">{a.nom}</span>
+                    {a.curs_id && !a.data_inici ? <Badge to="av">{t.sensInici}</Badge> : null}
+                  </span>
+                ),
+              },
+              { clau: 'curs', titol: t.colCurs, cel: (a) => (a.curs_id ? nomCurs[a.curs_id] ?? '—' : <Badge to="ne">{t.senseCurs}</Badge>) },
+              { clau: 'estat', titol: t.colEstat, cel: (a) => <Badge to={a.estat === 'actiu' ? 'ok' : 'ne'}>{a.estat === 'actiu' ? t.actiu : t.baixa}</Badge> },
+              { clau: 'assist', titol: t.colAssist, cel: (a) => (resums[a.id] ? `${resums[a.id].pct_assistencia} %` : '—') },
+              { clau: 'saldo', titol: t.colSaldo, cel: (a) => (resums[a.id] ? <span className="hora">{saldo(resums[a.id].saldo_minuts)}</span> : '—') },
+              {
+                clau: 'accions', titol: t.colAccions, dreta: true,
+                cel: (a) => (
+                  <span className="inline-flex flex-wrap justify-end gap-2">
+                    <Button variant="secundari" onClick={() => obreEdicio(a)}>{t.edita}</Button>
+                    <Button variant="secundari" onClick={() => setPinPer(a)}>{t.pin}</Button>
+                    <Button variant="fantasma" onClick={() => obreEdicio(a, a.estat === 'actiu' ? 'baixa' : 'actiu')}>{a.estat === 'actiu' ? t.donaBaixa : t.reactiva}</Button>
+                  </span>
+                ),
+              },
+            ]}
+          />
+          {filtreCurs === TOTS || filtreCurs === CAP ? <p className="text-[13px] text-text2">{t.resumNomesCurs}</p> : null}
         </>
       )}
 
@@ -144,12 +156,12 @@ export default function Alumnes() {
         {alta ? (
           <FormAlta
             mode={alta}
-            cursId={curs.id}
-            cursNom={curs.nom}
+            cursos={cursos}
+            cursInicial={cursInicialAlta}
             onTanca={() => setAlta(null)}
-            onFet={(r) => {
+            onFet={(r, cursNom) => {
               setAlta(null)
-              setResultat({ titol: t.resTitol, ...r })
+              setResultat({ ...r, cursNom })
               void carrega()
             }}
           />
@@ -160,7 +172,7 @@ export default function Alumnes() {
         {edit ? (
           <FormEdicio
             f={edit}
-            cursId={curs.id}
+            cursos={cursos}
             onTanca={() => setEdit(null)}
             onFet={() => {
               setEdit(null)
@@ -171,21 +183,23 @@ export default function Alumnes() {
         ) : null}
       </Modal>
 
-      <Confirma obert={pinPer !== null} titol={t.pinTitol} text={pinPer ? t.pinText(pinPer.nom) : ''} si={t.pinSi} onSi={() => void reseteja()} onNo={() => setPinPer(null)} />
+      <Modal obert={pinPer !== null} titol={pinPer ? t.pinTitol(pinPer.nom) : ''} onTanca={() => setPinPer(null)}>
+        {pinPer ? <GestioPin a={pinPer} onTanca={() => setPinPer(null)} /> : null}
+      </Modal>
 
-      <Modal obert={resultat !== null} titol={resultat?.titol ?? ''} onTanca={() => setResultat(null)}>
+      <Modal obert={resultat !== null} titol={t.resTitol} onTanca={() => setResultat(null)}>
         {resultat ? <Resultats r={resultat} onTanca={() => setResultat(null)} /> : null}
       </Modal>
 
       {/* Full imprimible: viu fora del modal perquè només es vegi aquesta zona en imprimir */}
       {resultat && resultat.creats.length > 0 ? (
         <div className="zona-impressio llista" aria-hidden="true">
-          <h1 className="text-2xl font-bold">{t.resCapitol(curs.nom, dataCurta(avuiIso()))}</h1>
+          <h1 className="text-2xl font-bold">{t.resCapitol(resultat.cursNom || t.resSenseCurs, dataCurta(avuiIso()))}</h1>
           <p>{t.resNota}</p>
           <table>
-            <thead><tr><th>{t.resNom}</th><th>{t.resPin}</th></tr></thead>
+            <thead><tr><th>{t.resNum}</th><th>{t.resNom}</th><th>{t.resPin}</th></tr></thead>
             <tbody>
-              {resultat.creats.map((c) => <tr key={c.id}><td>{c.nom}</td><td className="pin">{c.pin}</td></tr>)}
+              {resultat.creats.map((c) => <tr key={c.id}><td>{c.num}</td><td>{c.nom}</td><td className="pin">{c.pin}</td></tr>)}
             </tbody>
           </table>
         </div>
@@ -194,26 +208,91 @@ export default function Alumnes() {
   )
 }
 
-function FormAlta({ mode, cursId, cursNom, onTanca, onFet }: {
-  mode: 'llista' | 'un'; cursId: string; cursNom: string; onTanca: () => void; onFet: (r: { creats: Creat[]; rebutjats: Rebutjat[] }) => void
+/** Avís de possibles duplicats: informa del número, el curs i l'estat de cada coincidència. Mai bloqueja. */
+function AvisDuplicats({ dups, editant }: { dups: Duplicat[]; editant?: boolean }) {
+  const t = ca.alumnes
+  return (
+    <div role="alert" className="grid gap-2 rounded-xl border border-av-vora bg-av-bg p-3 text-av-fg">
+      <p className="font-bold">{t.dupTitol}</p>
+      <p>{editant ? t.dupTextEd : t.dupText}</p>
+      <ul className="grid gap-2">
+        {dups.map((d) => (
+          <li key={d.nom} className="rounded-lg border border-av-vora p-2">
+            <span className="font-semibold">{d.nom}</span>
+            {d.repetit_llista ? <span className="block text-[13px]">{t.dupLlista}</span> : null}
+            {d.existents.map((x) => (
+              <span key={x.id} className="block text-[13px]">
+                <span className="hora">#{x.num}</span> · {x.curs ?? t.dupSenseCurs} · {x.estat === 'actiu' ? t.actiu : t.baixa}
+              </span>
+            ))}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function SelectCurs({ etiqueta, valor, cursos, onCanvi, ajuda }: { etiqueta: string; valor: string; cursos: Curs[]; onCanvi: (v: string) => void; ajuda?: string }) {
+  return (
+    <div className="min-w-0">
+      <Select etiqueta={etiqueta} value={valor} onChange={(e) => onCanvi(e.target.value)}>
+        <option value="">{ca.alumnes.impSenseCurs}</option>
+        {cursos.map((c) => <option key={c.id} value={c.id}>{c.nom}{c.actiu ? '' : ' (inactiu)'}</option>)}
+      </Select>
+      {ajuda ? <p className="mt-1 text-[13px] text-text2">{ajuda}</p> : null}
+    </div>
+  )
+}
+
+function FormAlta({ mode, cursos, cursInicial, onTanca, onFet }: {
+  mode: 'llista' | 'un'; cursos: Curs[]; cursInicial: string; onTanca: () => void; onFet: (r: { creats: Creat[]; rebutjats: Rebutjat[] }, cursNom: string) => void
 }) {
   const t = ca.alumnes
   const [text, setText] = useState('')
+  const [cursSel, setCursSel] = useState(cursInicial)
   const [ini, setIni] = useState('')
+  const iniTocat = useRef(false)
+  const [proposta, setProposta] = useState<'' | 'si' | 'no'>('')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [desant, setDesant] = useState(false)
+  const [dups, setDups] = useState<Duplicat[] | null>(null)
 
-  const desa = async () => {
+  // La data d'inici es proposa sola: primer dia lectiu del curs (o d'avui si el curs ja ha començat)
+  useEffect(() => {
+    let cancelat = false
+    if (!cursSel) {
+      setProposta('')
+      return
+    }
+    rpcFormador<string | null>('f_primer_dia_lectiu', { p_curs: cursSel })
+      .then((d) => {
+        if (cancelat) return
+        setProposta(d ? 'si' : 'no')
+        if (d && !iniTocat.current) setIni(d)
+      })
+      .catch(() => { if (!cancelat) setProposta('no') })
+    return () => { cancelat = true }
+  }, [cursSel])
+
+  const envia = async (forcar: boolean) => {
     const e: Record<string, string> = {}
     const noms = mode === 'un' ? text.replace(/\s+/g, ' ').trim() : text.trim()
     if (!noms) e.text = t.impNomFalta
-    if (!ini) e.ini = t.impIniciFalta
+    if (cursSel && !ini) e.ini = t.impIniciFalta
     setErrors(e)
     if (Object.keys(e).length) return
     setDesant(true)
     try {
-      const r = await rpcFormador<{ creats: Creat[]; rebutjats: Rebutjat[] }>('f_alumnes_importar', { p_curs: cursId, p_text: noms, p_data_inici: ini })
-      onFet(r)
+      if (!forcar) {
+        const d = await rpcFormador<Duplicat[]>('f_alumnes_duplicats', { p_text: noms })
+        if (d.length > 0) {
+          setDups(d)
+          setDesant(false)
+          return
+        }
+      }
+      const r = await rpcFormador<{ creats: Creat[]; rebutjats: Rebutjat[] }>('f_alumnes_importar', { p_curs: cursSel || null, p_text: noms, p_data_inici: cursSel ? ini : null })
+      onFet(r, cursos.find((c) => c.id === cursSel)?.nom ?? '')
       return
     } catch (er) {
       setErrors({ general: missatge(er, ca.comu.errorGeneric) })
@@ -221,10 +300,22 @@ function FormAlta({ mode, cursId, cursNom, onTanca, onFet }: {
     setDesant(false)
   }
 
+  if (dups) {
+    return (
+      <div className="grid gap-4">
+        <AvisDuplicats dups={dups} />
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="secundari" onClick={() => setDups(null)}>{t.dupEnrere}</Button>
+          <Button carregant={desant} onClick={() => void envia(true)}>{t.dupCrea}</Button>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="grid gap-4">
       {errors.general ? <p role="alert" className="rounded-xl border border-er-vora bg-er-bg p-3 font-semibold text-er-fg">{errors.general}</p> : null}
-      <p className="text-text2">{mode === 'llista' ? t.impText : t.impCurs(cursNom)}</p>
+      <p className="text-text2">{mode === 'llista' ? t.impText : t.impCursAjuda}</p>
       {mode === 'llista' ? (
         <div>
           <label htmlFor="imp-text" className="mb-1 block text-[15px] font-semibold">{t.impLlista}</label>
@@ -236,30 +327,51 @@ function FormAlta({ mode, cursId, cursNom, onTanca, onFet }: {
             onChange={(e) => setText(e.target.value)}
             aria-invalid={errors.text ? true : undefined}
           />
-          {errors.text ? <p className="mt-1 text-[13px] font-semibold text-er-fg">{errors.text}</p> : <p className="mt-1 text-[13px] text-text2">{t.impCurs(cursNom)}</p>}
+          {errors.text ? <p className="mt-1 text-[13px] font-semibold text-er-fg">{errors.text}</p> : null}
         </div>
       ) : (
         <Field etiqueta={t.impNom} value={text} maxLength={120} error={errors.text} onChange={(e) => setText(e.target.value)} />
       )}
-      <CampData etiqueta={t.impInici} valor={ini} ajuda={t.impIniciAjuda} error={errors.ini} onCanvi={setIni} />
+      <SelectCurs etiqueta={t.impCurs} valor={cursSel} cursos={cursos} onCanvi={(v) => { iniTocat.current = false; setIni(''); setCursSel(v) }} ajuda={mode === 'llista' ? t.impCursAjuda : undefined} />
+      {cursSel ? (
+        <CampData
+          etiqueta={t.impInici}
+          valor={ini}
+          ajuda={proposta === 'si' && !iniTocat.current ? t.impIniciProposta : proposta === 'no' ? t.impIniciSenseCal : t.impIniciAjuda}
+          error={errors.ini}
+          onCanvi={(v) => { iniTocat.current = true; setIni(v) }}
+        />
+      ) : null}
       <div className="flex flex-wrap justify-end gap-2">
         <Button variant="secundari" onClick={onTanca}>{ca.comu.cancela}</Button>
-        <Button carregant={desant} onClick={() => void desa()}>{t.impEnvia}</Button>
+        <Button carregant={desant} onClick={() => void envia(false)}>{t.impEnvia}</Button>
       </div>
     </div>
   )
 }
 
-function FormEdicio({ f, cursId, onTanca, onFet }: { f: FormEd; cursId: string; onTanca: () => void; onFet: () => void }) {
+function FormEdicio({ f, cursos, onTanca, onFet }: { f: FormEd; cursos: Curs[]; onTanca: () => void; onFet: () => void }) {
   const t = ca.alumnes
   const [form, setForm] = useState(f)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [desant, setDesant] = useState(false)
+  const [dups, setDups] = useState<Duplicat[] | null>(null)
 
-  const desa = async () => {
+  const canviaCurs = async (v: string) => {
+    setForm((x) => ({ ...x, curs: v }))
+    // En assignar un curs a un alumne sense data d'inici, es proposa el primer dia lectiu
+    if (v && !form.ini) {
+      try {
+        const d = await rpcFormador<string | null>('f_primer_dia_lectiu', { p_curs: v })
+        if (d) setForm((x) => (x.curs === v && !x.ini ? { ...x, ini: d } : x))
+      } catch { /* només és una proposta */ }
+    }
+  }
+
+  const desa = async (forcar: boolean) => {
     const e: Record<string, string> = {}
     if (form.nom.trim().length < 2) e.nom = t.edNomFalta
-    if (!form.ini) e.ini = t.impIniciFalta
+    if (form.curs && !form.ini) e.ini = t.impIniciFalta
     if (form.estat === 'baixa') {
       if (!form.baixa) e.baixa = t.edBaixaFalta
       else if (form.ini && form.baixa < form.ini) e.baixa = t.edOrdre
@@ -268,8 +380,16 @@ function FormEdicio({ f, cursId, onTanca, onFet }: { f: FormEd; cursId: string; 
     if (Object.keys(e).length) return
     setDesant(true)
     try {
+      if (!forcar && form.nom.trim() !== form.nomOriginal) {
+        const d = await rpcFormador<Duplicat[]>('f_alumnes_duplicats', { p_text: form.nom.trim(), p_excloure: form.id })
+        if (d.length > 0) {
+          setDups(d)
+          setDesant(false)
+          return
+        }
+      }
       await rpcFormador('f_alumne_desar', {
-        p_id: form.id, p_nom: form.nom.trim(), p_curs: cursId, p_data_inici: form.ini,
+        p_id: form.id, p_nom: form.nom.trim(), p_curs: form.curs || null, p_data_inici: form.curs ? form.ini : (form.ini || null),
         p_data_baixa: form.estat === 'baixa' ? form.baixa : null, p_estat: form.estat,
       })
       onFet()
@@ -280,11 +400,24 @@ function FormEdicio({ f, cursId, onTanca, onFet }: { f: FormEd; cursId: string; 
     setDesant(false)
   }
 
+  if (dups) {
+    return (
+      <div className="grid gap-4">
+        <AvisDuplicats dups={dups} editant />
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="secundari" onClick={() => setDups(null)}>{t.dupEnrere}</Button>
+          <Button carregant={desant} onClick={() => void desa(true)}>{t.dupDesa}</Button>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="grid gap-4">
       {errors.general ? <p role="alert" className="rounded-xl border border-er-vora bg-er-bg p-3 font-semibold text-er-fg">{errors.general}</p> : null}
       <Field etiqueta={t.edNom} value={form.nom} maxLength={120} error={errors.nom} onChange={(e) => setForm({ ...form, nom: e.target.value })} />
-      <CampData etiqueta={t.edInici} valor={form.ini} error={errors.ini} onCanvi={(v) => setForm({ ...form, ini: v })} />
+      <SelectCurs etiqueta={t.edCurs} valor={form.curs} cursos={cursos} onCanvi={(v) => void canviaCurs(v)} ajuda={form.cursOriginal && form.curs !== form.cursOriginal ? t.edCursAvis : undefined} />
+      {form.curs ? <CampData etiqueta={t.edInici} valor={form.ini} error={errors.ini} onCanvi={(v) => setForm({ ...form, ini: v })} /> : null}
       <fieldset>
         <legend className="mb-1 text-[15px] font-semibold">{t.edEstat}</legend>
         {(['actiu', 'baixa'] as const).map((v) => (
@@ -304,8 +437,111 @@ function FormEdicio({ f, cursId, onTanca, onFet }: { f: FormEd; cursId: string; 
       ) : null}
       <div className="flex flex-wrap justify-end gap-2">
         <Button variant="secundari" onClick={onTanca}>{ca.comu.cancela}</Button>
-        <Button carregant={desant} onClick={() => void desa()}>{ca.comu.desa}</Button>
+        <Button carregant={desant} onClick={() => void desa(false)}>{ca.comu.desa}</Button>
       </div>
+    </div>
+  )
+}
+
+/** Veure el PIN actual, generar-ne un d'aleatori o assignar-ne un a mà. Cada consulta queda a l'auditoria. */
+function GestioPin({ a, onTanca }: { a: Alumne; onTanca: () => void }) {
+  const t = ca.alumnes
+  const avisa = useToast()
+  const [dades, setDades] = useState<{ pin: string | null; canviat_el: string } | null>(null)
+  const [error, setError] = useState('')
+  const [segur, setSegur] = useState(false)
+  const [manual, setManual] = useState('')
+  const [errMan, setErrMan] = useState('')
+  const [treballant, setTreballant] = useState(false)
+
+  useEffect(() => {
+    let cancelat = false
+    rpcFormador<{ pin: string | null; canviat_el: string }>('f_alumne_pin_veure', { p_id: a.id })
+      .then((r) => { if (!cancelat) setDades(r) })
+      .catch((e: Error) => { if (!cancelat) setError(missatge(e, ca.comu.errorGeneric)) })
+    return () => { cancelat = true }
+  }, [a.id])
+
+  const copia = async () => {
+    if (!dades?.pin) return
+    try {
+      await navigator.clipboard.writeText(dades.pin)
+      avisa('ok', t.resCopiat)
+    } catch {
+      avisa('er', ca.comu.errorGeneric)
+    }
+  }
+  const genera = async () => {
+    setTreballant(true)
+    try {
+      const pin = await rpcFormador<string>('f_alumne_pin_reset', { p_id: a.id })
+      setDades({ pin, canviat_el: new Date().toISOString() })
+      setSegur(false)
+      avisa('ok', t.pinDesat)
+    } catch (e) {
+      avisa('er', missatge(e, ca.comu.errorGeneric))
+    }
+    setTreballant(false)
+  }
+  const assigna = async () => {
+    if (!/^\d{4}$/.test(manual)) return setErrMan(t.pinManualFalta)
+    setErrMan('')
+    setTreballant(true)
+    try {
+      await rpcFormador('f_alumne_pin_assignar', { p_id: a.id, p_pin: manual })
+      setDades({ pin: manual, canviat_el: new Date().toISOString() })
+      setManual('')
+      avisa('ok', t.pinDesat)
+    } catch (e) {
+      setErrMan(missatge(e, ca.comu.errorGeneric))
+    }
+    setTreballant(false)
+  }
+
+  if (error) return <p role="alert" className="rounded-xl border border-er-vora bg-er-bg p-3 font-semibold text-er-fg">{error}</p>
+  if (!dades) return <Spinner etiqueta={t.pinCarregant} />
+
+  return (
+    <div className="grid gap-5">
+      <div className="rounded-xl border border-vora bg-targeta p-4 text-center">
+        <p className="text-[13px] font-semibold text-text2">{t.pinActual} · <span className="hora">#{a.num}</span></p>
+        {dades.pin ? (
+          <p className="hora my-1 text-4xl font-bold tracking-[0.3em]">{dades.pin}</p>
+        ) : (
+          <p className="my-2 text-text2">{t.pinNoDisp}</p>
+        )}
+        <p className="text-[13px] text-text2">{t.pinCanviat(dataHora(dades.canviat_el))}</p>
+        {dades.pin ? <div className="mt-2"><Button variant="secundari" onClick={() => void copia()}>{t.pinCopia}</Button></div> : null}
+      </div>
+
+      <div className="grid gap-2">
+        {segur ? (
+          <>
+            <p className="rounded-xl border border-av-vora bg-av-bg p-3 text-av-fg">{t.pinGeneraAvis}</p>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="perill" carregant={treballant} onClick={() => void genera()}>{t.pinGeneraSegur}</Button>
+              <Button variant="secundari" onClick={() => setSegur(false)}>{ca.comu.cancela}</Button>
+            </div>
+          </>
+        ) : (
+          <div><Button variant="secundari" onClick={() => setSegur(true)}>{t.pinGenera}</Button></div>
+        )}
+      </div>
+
+      <div className="grid gap-2">
+        <Field
+          etiqueta={t.pinManual}
+          ajuda={t.pinManualAjuda}
+          inputMode="numeric"
+          maxLength={4}
+          value={manual}
+          error={errMan}
+          onChange={(e) => setManual(e.target.value.replace(/\D/g, ''))}
+        />
+        <div><Button carregant={treballant} onClick={() => void assigna()}>{t.pinAssigna}</Button></div>
+      </div>
+
+      <div className="flex justify-end"><Button variant="secundari" onClick={onTanca}>{ca.comu.tanca}</Button></div>
     </div>
   )
 }
@@ -315,7 +551,7 @@ function Resultats({ r, onTanca }: { r: Resultat; onTanca: () => void }) {
   const avisa = useToast()
   const copia = async () => {
     try {
-      await navigator.clipboard.writeText(r.creats.map((c) => `${c.nom}\t${c.pin}`).join('\n'))
+      await navigator.clipboard.writeText(r.creats.map((c) => `${c.num}\t${c.nom}\t${c.pin}`).join('\n'))
       avisa('ok', t.resCopiat)
     } catch {
       avisa('er', ca.comu.errorGeneric)
@@ -330,7 +566,7 @@ function Resultats({ r, onTanca }: { r: Resultat; onTanca: () => void }) {
           <ul className="grid gap-1">
             {r.creats.map((c) => (
               <li key={c.id} className="flex items-center justify-between gap-3 rounded-xl border border-vora bg-targeta px-3 py-2">
-                <span>{c.nom}</span>
+                <span><span className="hora text-text2">#{c.num}</span> {c.nom}</span>
                 <span className="hora text-lg font-bold tracking-widest">{c.pin}</span>
               </li>
             ))}
@@ -357,7 +593,7 @@ function Resultats({ r, onTanca }: { r: Resultat; onTanca: () => void }) {
             <Button variant="secundari" onClick={imprimeixZona}>{t.resImprimeix}</Button>
           </>
         ) : null}
-        <Button onClick={onTanca}>{r.creats.length > 0 ? t.resTanca : ca.comu.tanca}</Button>
+        <Button onClick={onTanca}>{t.resTanca}</Button>
       </div>
     </div>
   )

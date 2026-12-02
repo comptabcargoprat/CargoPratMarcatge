@@ -1,4 +1,4 @@
-import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
+import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { ca } from '../i18n/ca'
 import { Empty, Logo, Select, Tema, ToastProvider } from '../ui'
 import { useAuth } from './Auth'
@@ -56,6 +56,8 @@ const classeNavMobil = ({ isActive }: { isActive: boolean }) =>
 export default function Consola() {
   const { esAdmin } = useAuth()
   const items = ITEMS.filter((i) => !i.admin || esAdmin)
+  // A «Alumnes» el curs es tria a la pròpia pantalla (filtre i assignació), no a la capçalera
+  const enAlumnes = useLocation().pathname.endsWith('/alumnes')
   return (
     <CursosProvider>
       <Tema mode="clar">
@@ -72,8 +74,8 @@ export default function Consola() {
             <div className="flex min-w-0 flex-1 flex-col">
               <header className="no-imprimir flex items-center justify-between gap-3 border-b border-vora bg-targeta px-4 py-2">
                 <span className="md:hidden"><Logo mida="menu" /></span>
-                <span className="hidden text-[13px] font-semibold text-text2 md:block">{ca.formador.cursTriat}</span>
-                <SelectorCurs />
+                {enAlumnes ? <span /> : <span className="hidden text-[13px] font-semibold text-text2 md:block">{ca.formador.cursTriat}</span>}
+                {enAlumnes ? null : <SelectorCurs />}
               </header>
               <main className="mx-auto w-full max-w-5xl flex-1 p-4 pb-24 sm:p-6 md:pb-6">
                 <Routes>

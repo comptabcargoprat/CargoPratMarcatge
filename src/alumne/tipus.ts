@@ -3,7 +3,7 @@ import type { AuthAlumne } from '../lib/api'
 export type Marca = { tipus: 'ENTRADA' | 'SORTIDA'; hora: string }
 export type Estat = {
   canal: 'mobil' | 'pc'
-  alumne: { nom: string; curs: string }
+  alumne: { nom: string; curs: string | null }
   avui: { dia: string; lectiu: boolean; tipus: string; motiu: string; hora_inici: string | null; hora_fi: string | null }
   marques_avui: Marca[]
   dins: boolean
