@@ -4,6 +4,7 @@ import { Empty, Logo, Select, Tema, ToastProvider } from '../ui'
 import { useAuth } from './Auth'
 import { CursosProvider, useCursos } from './Cursos'
 import Alumnes from './Alumnes'
+import Avui from './Avui'
 import Calendari from './Calendari'
 import Compte from './Compte'
 import Configuracio from './Configuracio'
@@ -85,7 +86,8 @@ export default function Consola() {
                   <Route path="cursos" element={<GestioCursos />} />
                   <Route path="calendari" element={<Calendari />} />
                   <Route path="alumnes" element={<Alumnes />} />
-                  {ITEMS.filter((i) => !['configuracio', 'compte', 'cursos', 'calendari', 'alumnes'].includes(i.clau)).map((i) => (
+                  <Route path="avui" element={<Avui />} />
+                  {ITEMS.filter((i) => !['configuracio', 'compte', 'cursos', 'calendari', 'alumnes', 'avui'].includes(i.clau)).map((i) => (
                     <Route key={i.ruta} path={`${i.ruta}/*`} element={<Properament clau={i.clau} />} />
                   ))}
                   <Route path="*" element={<Navigate to="avui" replace />} />
