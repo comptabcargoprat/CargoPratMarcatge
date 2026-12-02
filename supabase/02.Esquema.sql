@@ -165,7 +165,8 @@ alter table public.excepcions add column if not exists mostra_nom boolean not nu
 -- 2.4 Alumnes, PIN (separat: cap rol de l'API el pot llegir) i dispositius
 create table if not exists public.alumnes (
   id uuid primary key default gen_random_uuid(),
-  curs_id uuid not null references public.cursos(id),
+  curs_id uuid references public.cursos(id),   -- opcional: l'alumne viu independentment del curs
+  num integer generated always as identity,
   nom text not null check (char_length(btrim(nom)) between 2 and 120),
   alias_login text not null,
   estat text not null default 'actiu' check (estat in ('actiu','baixa')),
@@ -174,7 +175,12 @@ create table if not exists public.alumnes (
   creat_el timestamptz not null default now(),
   check (data_baixa is null or data_inici is null or data_baixa >= data_inici)
 );
-create unique index if not exists alumnes_alias_actiu on public.alumnes (alias_login) where estat = 'actiu';
+-- Bases de dades anteriors: curs opcional, número únic i nom no únic (16.AlumnesIndependents.sql)
+alter table public.alumnes alter column curs_id drop not null;
+alter table public.alumnes add column if not exists num integer generated always as identity;
+create unique index if not exists alumnes_num on public.alumnes (num);
+drop index if exists public.alumnes_alias_actiu;
+create index if not exists alumnes_alias on public.alumnes (alias_login, estat);
 create index if not exists alumnes_curs on public.alumnes (curs_id);
 
 create table if not exists public.alumne_pin (
@@ -185,6 +191,16 @@ create table if not exists public.alumne_pin (
   bloquejat_fins timestamptz,
   canviat_el timestamptz not null default now()
 );
+alter table public.alumne_pin add column if not exists pin_xifrat bytea;
+
+create table if not exists interna.clau_pin (
+  id int primary key default 1 check (id = 1),
+  clau text not null
+);
+alter table interna.clau_pin enable row level security;
+insert into interna.clau_pin (id, clau) values (1, encode(extensions.gen_random_bytes(32), 'hex')) on conflict (id) do nothing;
+revoke all on interna.clau_pin from public, anon, authenticated;
+
 
 create table if not exists public.dispositius (
   id uuid primary key default gen_random_uuid(),
@@ -657,39 +673,141 @@ $$;
 -- ---------------------------------------------------------------------
 -- 5. Autenticació de l'alumne (interna) i PIN amb bloqueig
 -- ---------------------------------------------------------------------
+create or replace function interna.pin_desa(p_alumne uuid, p_pin text) returns void
+language plpgsql volatile security definer set search_path = public, interna, extensions, pg_temp as $$
+declare v_clau text;
+begin
+  select c.clau into v_clau from interna.clau_pin c where c.id = 1;
+  insert into public.alumne_pin (alumne_id, pin_hash, pin_xifrat, canviat_el)
+  values (p_alumne, crypt(p_pin, gen_salt('bf', 8)), pgp_sym_encrypt(p_pin, v_clau), interna.ara())
+  on conflict (alumne_id) do update
+     set pin_hash = excluded.pin_hash, pin_xifrat = excluded.pin_xifrat, canviat_el = excluded.canviat_el,
+         fallits = 0, bloquejos = 0, bloquejat_fins = null;
+end $$;
+
+-- Cert si cap altre alumne actiu amb el mateix nom té ja aquest PIN
+create or replace function interna.pin_lliure(p_alumne uuid, p_pin text) returns boolean
+language sql stable security definer set search_path = public, interna, extensions, pg_temp as $$
+  select not exists (
+    select 1
+      from public.alumnes a
+      join public.alumnes o on o.alias_login = a.alias_login and o.id <> a.id and o.estat = 'actiu'
+      join public.alumne_pin op on op.alumne_id = o.id
+     where a.id = p_alumne and op.pin_hash = crypt(p_pin, op.pin_hash))
+$$;
+
+create or replace function interna.audita_pin(p_accio text, p_alumne uuid) returns void
+language plpgsql volatile security definer set search_path = public, interna, pg_temp as $$
+declare v_uid uuid := auth.uid(); v_email text;
+begin
+  select f.email into v_email from public.formadors f where f.user_id = v_uid;
+  insert into public.auditoria (usuari_id, usuari_email, accio, taula, fila_id)
+  values (v_uid, v_email, p_accio, 'alumne_pin', p_alumne::text);
+end $$;
+
+create or replace function public.f_alumne_pin_veure(p_id uuid) returns jsonb
+language plpgsql volatile security definer set search_path = public, interna, extensions, pg_temp as $$
+declare v_clau text; r record;
+begin
+  perform interna.exigeix_formador();
+  select ap.pin_xifrat, ap.canviat_el into r from public.alumne_pin ap where ap.alumne_id = p_id;
+  if not found then raise exception 'Alumne inexistent.' using errcode = 'P0001'; end if;
+  perform interna.audita_pin('PIN_VEURE', p_id);
+  if r.pin_xifrat is null then
+    return jsonb_build_object('pin', null, 'canviat_el', r.canviat_el);
+  end if;
+  select c.clau into v_clau from interna.clau_pin c where c.id = 1;
+  return jsonb_build_object('pin', pgp_sym_decrypt(r.pin_xifrat, v_clau), 'canviat_el', r.canviat_el);
+end $$;
+
+create or replace function public.f_alumne_pin_reset(p_id uuid) returns text
+language plpgsql volatile security definer set search_path = public, interna, extensions, pg_temp as $$
+declare v_pin text; n int := 0;
+begin
+  perform interna.exigeix_formador();
+  if not exists (select 1 from public.alumnes a where a.id = p_id) then
+    raise exception 'Alumne inexistent.' using errcode = 'P0001';
+  end if;
+  loop
+    v_pin := interna.nou_pin();
+    n := n + 1;
+    exit when interna.pin_lliure(p_id, v_pin) or n > 200;
+  end loop;
+  perform interna.pin_desa(p_id, v_pin);
+  perform interna.audita_pin('PIN_CANVI', p_id);
+  return v_pin;
+end $$;
+
+create or replace function public.f_alumne_pin_assignar(p_id uuid, p_pin text) returns void
+language plpgsql volatile security definer set search_path = public, interna, extensions, pg_temp as $$
+begin
+  perform interna.exigeix_formador();
+  if not exists (select 1 from public.alumnes a where a.id = p_id) then
+    raise exception 'Alumne inexistent.' using errcode = 'P0001';
+  end if;
+  if p_pin is null or p_pin !~ '^[0-9]{4}$' then
+    raise exception 'El PIN ha de tenir exactament 4 xifres.' using errcode = 'P0001';
+  end if;
+  if not interna.pin_lliure(p_id, p_pin) then
+    raise exception 'Un altre alumne actiu amb el mateix nom ja té aquest PIN. Tria''n un altre.' using errcode = 'P0001';
+  end if;
+  perform interna.pin_desa(p_id, p_pin);
+  perform interna.audita_pin('PIN_CANVI', p_id);
+end $$;
+
 create or replace function interna.verifica_pin(p_alias text, p_pin text) returns jsonb
 language plpgsql volatile security definer set search_path = public, interna, extensions, pg_temp as $$
 declare
-  a record; v_cfg public.config%rowtype; v_ara timestamptz := interna.ara();
+  c record; v_cfg public.config%rowtype; v_ara timestamptz := interna.ara();
   v_generic jsonb := interna.err('CREDENCIALS', 'Nom o PIN incorrectes.');
-  v_min numeric;
+  v_alias text := interna.normalitza(p_alias);
+  v_num int := case when interna.normalitza(p_alias) ~ '^[0-9]{1,9}$' then interna.normalitza(p_alias)::int end;
+  v_n int := 0; v_bloq int := 0; v_enc int := 0; v_id uuid; v_fet boolean := false;
 begin
-  select * into v_cfg from public.config c where c.id = 1;
-  select al.id as id, ap.pin_hash, ap.fallits, ap.bloquejos, ap.bloquejat_fins into a
-    from public.alumnes al join public.alumne_pin ap on ap.alumne_id = al.id
-   where al.alias_login = interna.normalitza(p_alias) and al.estat = 'actiu';
-  if not found then
+  select * into v_cfg from public.config cf where cf.id = 1;
+  for c in
+    select al.id as id, ap.pin_hash, ap.fallits, ap.bloquejos, ap.bloquejat_fins
+      from public.alumnes al join public.alumne_pin ap on ap.alumne_id = al.id
+     where al.estat = 'actiu' and (al.num = v_num or al.alias_login = v_alias)
+  loop
+    v_n := v_n + 1;
+    if c.bloquejat_fins is not null and c.bloquejat_fins > v_ara then
+      v_bloq := v_bloq + 1;
+      continue;
+    end if;
+    if p_pin is not null and c.pin_hash = crypt(p_pin, c.pin_hash) then
+      v_enc := v_enc + 1;
+      v_id := c.id;
+      v_fet := c.fallits > 0 or c.bloquejos > 0 or c.bloquejat_fins is not null;
+    end if;
+  end loop;
+
+  if v_n = 0 then
     perform crypt(coalesce(p_pin, ''), gen_salt('bf', 8));   -- igualar temps de resposta
     return v_generic;
   end if;
-  if a.bloquejat_fins is not null and a.bloquejat_fins > v_ara then
+  if v_enc = 1 then
+    if v_fet then
+      update public.alumne_pin set fallits = 0, bloquejos = 0, bloquejat_fins = null where alumne_id = v_id;
+    end if;
+    return jsonb_build_object('ok', true, 'alumne', v_id);
+  end if;
+  if v_enc > 1 then
+    return interna.err('AMBIGU', 'Hi ha més d''un alumne amb aquest nom i aquest PIN. Entra amb el teu número d''alumne.');
+  end if;
+  if v_bloq = v_n then
     return interna.err('BLOQUEJAT', 'Massa intents fallits. Torna-ho a provar d''aquí a uns minuts o demana ajuda al formador.');
   end if;
-  if p_pin is not null and a.pin_hash = crypt(p_pin, a.pin_hash) then
-    if a.fallits > 0 or a.bloquejos > 0 or a.bloquejat_fins is not null then
-      update public.alumne_pin set fallits = 0, bloquejos = 0, bloquejat_fins = null where alumne_id = a.id;
-    end if;
-    return jsonb_build_object('ok', true, 'alumne', a.id);
-  end if;
-  if a.fallits + 1 >= v_cfg.pin_intents_max then
-    v_min := least(1440, v_cfg.pin_bloqueig_minuts * power(2, least(a.bloquejos, 10)));
-    update public.alumne_pin
-       set fallits = 0, bloquejos = bloquejos + 1,
-           bloquejat_fins = v_ara + (v_min * interval '1 minute')
-     where alumne_id = a.id;
-  else
-    update public.alumne_pin set fallits = fallits + 1 where alumne_id = a.id;
-  end if;
+  -- PIN erroni: es compta per a cada candidat no bloquejat
+  update public.alumne_pin ap set
+     fallits = case when ap.fallits + 1 >= v_cfg.pin_intents_max then 0 else ap.fallits + 1 end,
+     bloquejos = case when ap.fallits + 1 >= v_cfg.pin_intents_max then ap.bloquejos + 1 else ap.bloquejos end,
+     bloquejat_fins = case when ap.fallits + 1 >= v_cfg.pin_intents_max
+                           then v_ara + (least(1440, v_cfg.pin_bloqueig_minuts * power(2, least(ap.bloquejos, 10))) * interval '1 minute')
+                           else ap.bloquejat_fins end
+    from public.alumnes al
+   where al.id = ap.alumne_id and al.estat = 'actiu' and (al.num = v_num or al.alias_login = v_alias)
+     and (ap.bloquejat_fins is null or ap.bloquejat_fins <= v_ara);
   return v_generic;
 end $$;
 
@@ -788,7 +906,7 @@ begin
     insert into public.dispositiu_events (alumne_id, dispositiu_id, event, quan, detall)
     values (v_al, v_id, 'vinculat', v_ara, left(p_info, 120));
   end if;
-  select a.nom, c.nom into v_nom, v_curs from public.alumnes a join public.cursos c on c.id = a.curs_id where a.id = v_al;
+  select a.nom, c.nom into v_nom, v_curs from public.alumnes a left join public.cursos c on c.id = a.curs_id where a.id = v_al;
   return jsonb_build_object('ok', true, 'nom', v_nom, 'curs', v_curs);
 end $$;
 
@@ -813,7 +931,7 @@ begin
   return jsonb_build_object(
     'ok', true, 'canal', v_a->>'canal',
     'alumne', jsonb_build_object('nom', v_al.nom, 'curs', v_curs),
-    'avui', jsonb_build_object('dia', v_dia, 'lectiu', v_cal.lectiu, 'tipus', v_cal.tipus, 'motiu', v_cal.motiu,
+    'avui', jsonb_build_object('dia', v_dia, 'lectiu', v_cal.lectiu, 'tipus', v_cal.tipus, 'motiu', case when v_al.curs_id is null then 'Encara no tens cap curs assignat' else v_cal.motiu end,
                                'hora_inici', to_char(v_cal.hora_inici, 'HH24:MI'), 'hora_fi', to_char(v_cal.hora_fi, 'HH24:MI')),
     'marques_avui', v_marques,
     'dins', coalesce(v_ult = 'ENTRADA', false),
@@ -846,6 +964,9 @@ begin
   perform pg_advisory_xact_lock(hashtextextended(v_al::text, 0));
   select * into v_cfg from public.config c where c.id = 1;
   select a.curs_id into v_curs from public.alumnes a where a.id = v_al;
+  if v_curs is null then
+    return interna.err('SENSE_CURS', 'Encara no tens cap curs assignat. Consulta-ho amb el formador.');
+  end if;
 
   -- A2 antirebot
   select f.tipus, f.moment into v_ult from public.fitxatges f
@@ -1283,15 +1404,17 @@ drop function if exists public.f_alumnes_importar(uuid, text);
 create or replace function public.f_alumnes_importar(p_curs uuid, p_text text, p_data_inici date) returns jsonb
 language plpgsql volatile security definer set search_path = public, interna, extensions, pg_temp as $$
 declare
-  v_l text; v_nom text; v_alias text; v_pin text; v_id uuid; v_n int := 0;
+  v_l text; v_nom text; v_alias text; v_pin text; v_id uuid; v_num int; v_n int := 0; k int;
   v_ok jsonb := '[]'::jsonb; v_ko jsonb := '[]'::jsonb;
 begin
   perform interna.exigeix_formador();
-  if p_data_inici is null then
-    raise exception 'Cal indicar la data d''inici dels alumnes.' using errcode = 'P0001';
-  end if;
-  if not exists (select 1 from public.cursos where id = p_curs) then
-    raise exception 'Curs inexistent.' using errcode = 'P0001';
+  if p_curs is not null then
+    if not exists (select 1 from public.cursos where id = p_curs) then
+      raise exception 'Curs inexistent.' using errcode = 'P0001';
+    end if;
+    if p_data_inici is null then
+      raise exception 'Cal indicar la data d''inici quan l''alumne s''assigna a un curs.' using errcode = 'P0001';
+    end if;
   end if;
   for v_l in select regexp_split_to_table(coalesce(p_text, ''), E'\r?\n') loop
     v_n := v_n + 1;
@@ -1302,18 +1425,66 @@ begin
       continue;
     end if;
     v_alias := interna.normalitza(v_nom);
-    if exists (select 1 from public.alumnes where alias_login = v_alias and estat = 'actiu')
-       or exists (select 1 from jsonb_array_elements(v_ok) o where interna.normalitza(o->>'nom') = v_alias) then
-      v_ko := v_ko || jsonb_build_object('linia', v_n, 'nom', v_nom,
-              'motiu', 'Ja existeix un alumne actiu amb aquest nom. Afegeix un element distintiu (p. ex. segon cognom).');
-      continue;
-    end if;
-    insert into public.alumnes (curs_id, nom, alias_login, data_inici) values (p_curs, v_nom, v_alias, p_data_inici) returning id into v_id;
-    v_pin := interna.nou_pin();
-    insert into public.alumne_pin (alumne_id, pin_hash) values (v_id, crypt(v_pin, gen_salt('bf', 8)));
-    v_ok := v_ok || jsonb_build_object('id', v_id, 'nom', v_nom, 'pin', v_pin);
+    insert into public.alumnes (curs_id, nom, alias_login, data_inici)
+    values (p_curs, v_nom, v_alias, case when p_curs is null then null else p_data_inici end)
+    returning id, num into v_id, v_num;
+    k := 0;
+    loop
+      v_pin := interna.nou_pin();
+      k := k + 1;
+      exit when interna.pin_lliure(v_id, v_pin) or k > 200;
+    end loop;
+    perform interna.pin_desa(v_id, v_pin);
+    v_ok := v_ok || jsonb_build_object('id', v_id, 'num', v_num, 'nom', v_nom, 'pin', v_pin);
   end loop;
   return jsonb_build_object('creats', v_ok, 'rebutjats', v_ko);
+end $$;
+
+-- Avís (no bloqueig) de possibles duplicats: noms que ja existeixen o que es repeteixen a la llista
+create or replace function public.f_alumnes_duplicats(p_text text, p_excloure uuid default null) returns jsonb
+language plpgsql stable security definer set search_path = public, interna, pg_temp as $$
+declare r jsonb;
+begin
+  perform interna.exigeix_formador();
+  with l as (
+    select btrim(regexp_replace(t, '\s+', ' ', 'g')) as nom
+      from regexp_split_to_table(coalesce(p_text, ''), E'\r?\n') t
+  ), n as (
+    select nom, interna.normalitza(nom) as alias,
+           count(*) over (partition by interna.normalitza(nom)) as rep,
+           row_number() over (partition by interna.normalitza(nom)) as rn
+      from l where nom <> ''
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'nom', n.nom, 'repetit_llista', n.rep > 1,
+           'existents', (select coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'num', a.num, 'nom', a.nom,
+                                    'curs', cu.nom, 'estat', a.estat) order by a.num), '[]'::jsonb)
+                           from public.alumnes a left join public.cursos cu on cu.id = a.curs_id
+                          where a.alias_login = n.alias and (p_excloure is null or a.id <> p_excloure))
+         )), '[]'::jsonb)
+    into r
+    from n
+   where n.rn = 1
+     and (n.rep > 1 or exists (select 1 from public.alumnes a where a.alias_login = n.alias and (p_excloure is null or a.id <> p_excloure)));
+  return r;
+end $$;
+
+-- ---------- 7. Primer dia lectiu proposat per a la data d'inici
+-- Si el curs encara no ha començat: el seu primer dia lectiu. Si ja ha començat: el primer dia lectiu des d'avui (inclòs).
+create or replace function public.f_primer_dia_lectiu(p_curs uuid, p_des date default null) returns date
+language plpgsql stable security definer set search_path = public, interna, pg_temp as $$
+declare v_ini date; d date; i int; v_lectiu boolean;
+begin
+  perform interna.exigeix_formador();
+  select min(pe.data_inici) into v_ini from public.periodes pe where pe.curs_id = p_curs;
+  if v_ini is null then return null; end if;
+  d := greatest(coalesce(p_des, interna.dia_madrid(interna.ara())), v_ini);
+  for i in 0..730 loop
+    select c.lectiu into v_lectiu from interna.calendari_dia(p_curs, d) c;
+    if v_lectiu then return d; end if;
+    d := d + 1;
+  end loop;
+  return null;
 end $$;
 
 create or replace function public.f_alumne_desar(p_id uuid, p_nom text, p_curs uuid, p_data_inici date,
@@ -1323,24 +1494,13 @@ language plpgsql volatile security definer set search_path = public, interna, ex
 begin
   perform interna.exigeix_formador();
   if p_estat not in ('actiu','baixa') then raise exception 'Estat no vàlid.' using errcode = 'P0001'; end if;
-  begin
-    update public.alumnes set nom = btrim(p_nom), alias_login = interna.normalitza(p_nom), curs_id = p_curs,
-           data_inici = p_data_inici, data_baixa = p_data_baixa, estat = p_estat
-     where id = p_id;
-  exception when unique_violation then
-    raise exception 'Ja existeix un alumne actiu amb aquest nom.' using errcode = 'P0001';
-  end;
-end $$;
-
-create or replace function public.f_alumne_pin_reset(p_id uuid) returns text
-language plpgsql volatile security definer set search_path = public, interna, extensions, pg_temp as $$
-declare v_pin text := interna.nou_pin();
-begin
-  perform interna.exigeix_formador();
-  update public.alumne_pin set pin_hash = crypt(v_pin, gen_salt('bf', 8)), fallits = 0, bloquejos = 0,
-         bloquejat_fins = null, canviat_el = interna.ara() where alumne_id = p_id;
+  if p_curs is not null and p_data_inici is null then
+    raise exception 'Cal indicar la data d''inici quan l''alumne té curs.' using errcode = 'P0001';
+  end if;
+  update public.alumnes set nom = btrim(p_nom), alias_login = interna.normalitza(p_nom), curs_id = p_curs,
+         data_inici = p_data_inici, data_baixa = p_data_baixa, estat = p_estat
+   where id = p_id;
   if not found then raise exception 'Alumne inexistent.' using errcode = 'P0001'; end if;
-  return v_pin;
 end $$;
 
 create or replace function public.f_dispositiu_desvincular(p_id uuid, p_motiu text default null) returns void
@@ -1587,7 +1747,7 @@ grant select on public.config, public.formadors, public.cursos, public.periodes,
       public.excepcions, public.dispositiu_events, public.avisos, public.fitxatges, public.codi_dia,
       public.auditoria to authenticated;
 -- Columnes explícites: el front ha de fer select amb llista de columnes (no "*")
-grant select (id, curs_id, nom, alias_login, estat, data_inici, data_baixa, creat_el) on public.alumnes to authenticated;
+grant select (id, curs_id, num, nom, alias_login, estat, data_inici, data_baixa, creat_el) on public.alumnes to authenticated;
 grant select (id, alumne_id, info, estat, vinculat_el, ultim_us, desvinculat_el, desvinculat_motiu, desvinculat_per)
       on public.dispositius to authenticated;
 

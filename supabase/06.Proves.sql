@@ -119,10 +119,12 @@ begin
   exception when raise_exception then assert sqlerrm like 'El període se solapa%', 'TC10: ' || sqlerrm; end;
   perform public.f_periode_desar(null, v_c, 'No solapat (dies distints)', '2026-10-01', '2026-10-31', array[2]::smallint[]);
   raise notice 'OK TC10';
-  begin
-    perform public.f_excepcio_desar((select curs from fx), '2026-10-12', 'lectiu_extra');
-    raise exception 'FALLA TC11';
-  exception when raise_exception then assert sqlerrm like '%ja és un festiu%', 'TC11: ' || sqlerrm; end;
+  -- Des de 14.CalendariAlumnes.sql: una excepció substitueix el festiu del mateix dia (tot o res)
+  perform public.f_excepcio_desar((select curs from fx), '2026-10-12', 'lectiu_extra');
+  assert not exists (select 1 from public.festius where curs_id = (select curs from fx) and data = '2026-10-12')
+     and exists (select 1 from public.excepcions where curs_id = (select curs from fx) and data = '2026-10-12'), 'TC11 substitució';
+  perform public.f_festiu_desar(array[(select curs from fx)], '2026-10-12', 'Festa de la Hispanitat', 'festiu');
+  assert not exists (select 1 from public.excepcions where curs_id = (select curs from fx) and data = '2026-10-12'), 'TC11 substitució inversa';
   raise notice 'OK TC11';
   begin
     perform public.f_excepcio_desar((select curs from fx), '2026-11-30', 'horari_especial', '10:00', '10:00');
@@ -218,15 +220,89 @@ begin
   assert r->>'codi' = 'QR_CADUCAT', 'QR'; raise notice 'OK QR1';
 end $$;
 
--- TS12: homònims en la importació
+-- TS12: la importació NO rebutja homònims (16.AlumnesIndependents.sql)
 do $$
 declare r jsonb;
 begin
   r := public.f_alumnes_importar((select curs from fx), E'Eva Martí\nEva  MARTI\n\nPau Gil', date '2026-09-01');
-  assert jsonb_array_length(r->'creats') = 2 and jsonb_array_length(r->'rebutjats') = 1, 'TS12 ' || r::text;
+  assert jsonb_array_length(r->'creats') = 3 and jsonb_array_length(r->'rebutjats') = 0, 'TS12 ' || r::text;
   assert (r->'creats'->0->>'pin') ~ '^\d{4}$', 'PIN de 4 xifres';
   assert not exists (select 1 from public.alumne_pin where pin_hash ~ '^\d{4}$'), 'PIN no es guarda en clar';
+  assert not exists (select 1 from public.alumne_pin where pin_xifrat is not null and encode(pin_xifrat, 'escape') ~ '^\d{4}$'), 'PIN xifrat';
   raise notice 'OK TS12';
+end $$;
+
+-- TS13-TS18: homònims, PIN consultable, alumne sense curs, primer dia lectiu
+do $$
+declare
+  c uuid := (select curs from fx); r jsonb; a1 uuid; a2 uuid; p jsonb; n1 int; n2 int; t text; v_pin text;
+begin
+  r := public.f_alumnes_importar(c, E'Nom Repetit\nNom Repetit', date '2026-09-08');
+  assert jsonb_array_length(r->'creats') = 2 and jsonb_array_length(r->'rebutjats') = 0, 'TS13 ' || r::text;
+  a1 := (r->'creats'->0->>'id')::uuid; a2 := (r->'creats'->1->>'id')::uuid;
+  n1 := (r->'creats'->0->>'num')::int; n2 := (r->'creats'->1->>'num')::int;
+  assert n1 <> n2, 'TS13 números distints';
+  assert (r->'creats'->0->>'pin') <> (r->'creats'->1->>'pin'), 'TS13 PIN distints entre homònims';
+
+  assert (public.f_alumne_pin_veure(a1)->>'pin') = r->'creats'->0->>'pin', 'TS14 veure';
+  assert exists (select 1 from public.auditoria where accio = 'PIN_VEURE' and fila_id = a1::text), 'TS14 auditoria';
+
+  p := interna.verifica_pin('nom repetit', r->'creats'->1->>'pin');
+  assert (p->>'ok')::boolean and (p->>'alumne')::uuid = a2, 'TS15 per nom ' || p::text;
+  p := interna.verifica_pin(n1::text, r->'creats'->0->>'pin');
+  assert (p->>'ok')::boolean and (p->>'alumne')::uuid = a1, 'TS15 per número ' || p::text;
+
+  begin perform public.f_alumne_pin_assignar(a1, r->'creats'->1->>'pin'); raise exception 'FALLA TS16';
+  exception when raise_exception then assert sqlerrm like 'Un altre alumne actiu%', 'TS16 ' || sqlerrm; end;
+  begin perform public.f_alumne_pin_assignar(a1, '12'); raise exception 'FALLA TS16b';
+  exception when raise_exception then assert sqlerrm like 'El PIN ha de tenir%', 'TS16b ' || sqlerrm; end;
+  perform public.f_alumne_pin_assignar(a1, '7391');
+  assert (public.f_alumne_pin_veure(a1)->>'pin') = '7391', 'TS16 assignat';
+  assert (interna.verifica_pin('Nom Repetit', '7391')->>'alumne')::uuid = a1, 'TS16 entra amb el PIN nou';
+
+  t := public.f_alumne_pin_reset(a2);
+  assert t ~ '^\d{4}$' and (public.f_alumne_pin_veure(a2)->>'pin') = t, 'TS16 reset aleatori';
+
+  -- PIN erroni: compta per als dos homònims
+  p := interna.verifica_pin('Nom Repetit', '0000');
+  assert p->>'codi' = 'CREDENCIALS' and (select count(*) from public.alumne_pin where alumne_id in (a1, a2) and fallits = 1) = 2, 'TS16 intents';
+
+  -- Mateix PIN a dos homònims (forçat): ambigu per nom, correcte per número
+  perform interna.pin_desa(a1, '5555'); perform interna.pin_desa(a2, '5555');
+  p := interna.verifica_pin('Nom Repetit', '5555');
+  assert p->>'codi' = 'AMBIGU', 'TS17 ambigu ' || p::text;
+  p := interna.verifica_pin(n2::text, '5555');
+  assert (p->>'ok')::boolean and (p->>'alumne')::uuid = a2, 'TS17 per número ' || p::text;
+
+  -- Avís de duplicats (no bloqueja)
+  r := public.f_alumnes_duplicats(E'Nom Repetit\nAlgú Nou\nPau Nou\npau  nou');
+  assert jsonb_array_length(r) = 2, 'TS18 duplicats ' || r::text;
+  assert jsonb_array_length(r->0->'existents') = 2 and (r->1->>'repetit_llista')::boolean, 'TS18 detall ' || r::text;
+  assert exists (select 1 from jsonb_array_elements(r->0->'existents') e where e->>'estat' = 'actiu' and e->>'curs' = 'SEFED 26-27'), 'TS18 curs i estat';
+
+  -- Alumne sense curs: es crea, no es pot marcar
+  r := public.f_alumnes_importar(null, 'Sense Curs Prova', null);
+  assert jsonb_array_length(r->'creats') = 1, 'TS19 ' || r::text;
+  v_pin := r->'creats'->0->>'pin';
+  assert (select curs_id from public.alumnes where id = (r->'creats'->0->>'id')::uuid) is null, 'TS19 sense curs';
+  begin perform public.f_alumnes_importar(c, 'Sense Data', null); raise exception 'FALLA TS19b';
+  exception when raise_exception then assert sqlerrm like 'Cal indicar la data d''inici%', 'TS19b ' || sqlerrm; end;
+  perform pg_temp.ara('2026-11-23 10:00:00+01');
+  p := public.alumne_fitxar(jsonb_build_object('canal', 'pc', 'token', (select token_pc from public.config where id = 1),
+                                               'alias', 'Sense Curs Prova', 'pin', v_pin), 'ENTRADA');
+  assert p->>'codi' = 'SENSE_CURS', 'TS19 marcar sense curs ' || p::text;
+
+  -- Primer dia lectiu proposat
+  perform pg_temp.ara('2026-07-01 10:00:00+02');
+  assert public.f_primer_dia_lectiu(c) = date '2026-09-08', 'TS20 curs futur';
+  perform pg_temp.ara('2026-11-29 10:00:00+01');   -- diumenge (el 28 és lectiu extra a la fixture)
+  assert public.f_primer_dia_lectiu(c) = date '2026-11-30', 'TS20 des d''un diumenge';
+  perform pg_temp.ara('2026-11-28 10:00:00+01');
+  assert public.f_primer_dia_lectiu(c) = date '2026-11-28', 'TS20 dia lectiu extra';
+  perform pg_temp.ara('2026-11-23 10:00:00+01');
+  assert public.f_primer_dia_lectiu(c) = date '2026-11-23', 'TS20 avui inclòs';
+  assert public.f_primer_dia_lectiu((select buit from fx)) is null, 'TS20 curs sense períodes';
+  raise notice 'OK TS13-TS20';
 end $$;
 
 -- ---------------------------------------------------------------------
