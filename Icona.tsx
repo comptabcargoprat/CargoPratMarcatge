@@ -1,0 +1,20 @@
+export type NomIcona = 'ok' | 'rellotge' | 'alerta' | 'espera' | 'info' | 'punt' | 'tanca' | 'calendari'
+
+const TRACES: Record<NomIcona, string> = {
+  ok: 'M5 13l4 4L19 7',
+  rellotge: 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
+  alerta: 'M12 8v5m0 3.5v.01M10.3 3.9L2.5 17.5a2 2 0 0 0 1.7 3h15.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
+  espera: 'M7 4h10M7 20h10M8 4c0 5 4 5 4 8s-4 3-4 8m8-16c0 5-4 5-4 8s4 3 4 8',
+  info: 'M12 11v6m0-10v.01M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
+  punt: 'M12 12m-2 0a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+  tanca: 'M6 6l12 12M18 6L6 18',
+  calendari: 'M8 3v3m8-3v3M4 9.5h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z',
+}
+
+export function Icona({ nom, className = 'h-4 w-4' }: { nom: NomIcona; className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={TRACES[nom]} />
+    </svg>
+  )
+}
