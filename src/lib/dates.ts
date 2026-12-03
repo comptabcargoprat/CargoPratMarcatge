@@ -35,3 +35,19 @@ export const MESOS = Array.from({ length: 12 }, (_, i) =>
 export const DIES_CURTS = ['dl', 'dt', 'dc', 'dj', 'dv', 'ds', 'dg']
 export const hhmm = (t: string | null | undefined) => (t ? t.slice(0, 5) : '')
 export const diesEntre = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000)
+
+/** Dia «AAAA-MM-DD» + hora «HH:MM» (hora de Madrid) → instant ISO UTC, per enviar-lo a l'API. */
+export function momentMadrid(dia: string, hhmm: string): string {
+  const [a, m, d] = dia.split('-').map(Number)
+  const [h, mi] = hhmm.split(':').map(Number)
+  const guess = Date.UTC(a, m - 1, d, h, mi)
+  const fmt = new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Madrid', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' })
+  const desfasament = (t: number) => {
+    const p = fmt.formatToParts(new Date(t))
+    const g = (k: string) => Number(p.find((x) => x.type === k)?.value)
+    return Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute')) - t
+  }
+  let t = guess - desfasament(guess)
+  t = guess - desfasament(t)
+  return new Date(t).toISOString()
+}

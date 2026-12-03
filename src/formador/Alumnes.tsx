@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { ca } from '../i18n/ca'
 import { rpcFormador } from '../lib/api'
 import { avuiIso, dataCurta } from '../lib/dates'
@@ -132,7 +133,7 @@ export default function Alumnes() {
                 clau: 'nom', titol: t.colNom,
                 cel: (a) => (
                   <span className="inline-flex flex-wrap items-center gap-2">
-                    <span className="font-semibold">{a.nom}</span>
+                    <Link to={`/formador/alumnes/${a.id}`} className="font-semibold text-enllac underline">{a.nom}</Link>
                     {a.curs_id && !a.data_inici ? <Badge to="av">{t.sensInici}</Badge> : null}
                   </span>
                 ),
