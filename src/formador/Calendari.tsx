@@ -10,6 +10,7 @@ import { CalFestius, CalExcepcions } from './CalLlistes'
 import { CalMes } from './CalMes'
 import { CalPeriodes } from './CalPeriodes'
 import { COLS_EXCEPCIO, COLS_FESTIU, COLS_PERIODE, missatge, type Excepcio, type Festiu, type Periode } from './calTipus'
+import { useEstat } from './estat'
 import { useCursos } from './Cursos'
 import { ModalDia, type PropostaDia } from './ModalDia'
 
@@ -21,7 +22,7 @@ export default function Calendari() {
   const { cursos, curs, cursId, carregat } = useCursos()
   const avisa = useToast()
   const t = ca.calendari
-  const [pestanya, setPestanya] = useState('mes')
+  const [pestanya, setPestanya] = useEstat('calendari.pestanya', 'mes')
   const [dades, setDades] = useState<Dades | null>(null)
   const [error, setError] = useState('')
   const [versio, setVersio] = useState(0)

@@ -11,9 +11,10 @@ import { missatge } from './calTipus'
 import { useAuth } from './Auth'
 import { Confirma } from './Confirma'
 import { useCursos, type Curs } from './Cursos'
+import { useEstat } from './estat'
 
 type Alumne = { id: string; curs_id: string | null; num: number; nom: string; estat: 'actiu' | 'baixa'; sense_acces: boolean; data_inici: string | null; data_baixa: string | null }
-type Resum = { pct_assistencia: number; saldo_minuts: number }
+type Resum = { pct_assistencia: number; saldo_minuts: number; dies_lectius: number; dies_assistits: number }
 type Creat = { id: string; num: number; nom: string; pin: string }
 type Rebutjat = { linia: number; nom: string; motiu: string }
 type Resultat = { creats: Creat[]; rebutjats: Rebutjat[]; cursNom: string }
@@ -28,19 +29,20 @@ const dataHora = (iso: string) => new Intl.DateTimeFormat('ca-ES', { timeZone: '
 
 // F2 · Alumnes: viuen independentment del curs. El selector de dalt filtra i serveix d'assignació per defecte.
 export default function Alumnes() {
-  const { cursos, curs, carregat } = useCursos()
+  const { cursos, carregat } = useCursos()
   const { esAdmin } = useAuth()
   const avisa = useToast()
   const t = ca.alumnes
   const [elimina, setElimina] = useState<Alumne | null>(null)
   const [eliminant, setEliminant] = useState(false)
-  const [triat, setTriat] = useState<string | null>(null)
-  const filtreCurs = triat ?? curs?.id ?? TOTS
+  // Per defecte «Tots els cursos»; després, l'últim curs triat per aquest formador
+  const [cursDesat, setFiltreCurs] = useEstat<string>('alumnes.curs', TOTS, 'local')
+  const filtreCurs = !carregat || cursDesat === TOTS || cursDesat === CAP || cursos.some((c) => c.id === cursDesat) ? cursDesat : TOTS
   const [llista, setLlista] = useState<Alumne[] | null>(null)
   const [resums, setResums] = useState<Record<string, Resum>>({})
   const [error, setError] = useState('')
-  const [filtre, setFiltre] = useState('actius')
-  const [cerca, setCerca] = useState('')
+  const [filtre, setFiltre] = useEstat('alumnes.filtre', 'actius')
+  const [cerca, setCerca] = useEstat('alumnes.cerca', '')
   const [alta, setAlta] = useState<'llista' | 'un' | null>(null)
   const [resultat, setResultat] = useState<Resultat | null>(null)
   const [edit, setEdit] = useState<FormEd | null>(null)
@@ -101,7 +103,7 @@ export default function Alumnes() {
       </div>
 
       <div className="flex flex-wrap items-end gap-3">
-        <Select etiqueta={t.filtreCurs} value={filtreCurs} onChange={(e) => setTriat(e.target.value)} className="w-full sm:w-72">
+        <Select etiqueta={t.filtreCurs} value={filtreCurs} onChange={(e) => setFiltreCurs(e.target.value)} className="w-full sm:w-72">
           <option value={TOTS}>{t.totsCursos}</option>
           {cursos.map((c) => <option key={c.id} value={c.id}>{c.nom}{c.actiu ? '' : ' (inactiu)'}</option>)}
           <option value={CAP}>{t.senseCurs}</option>
@@ -148,16 +150,16 @@ export default function Alumnes() {
                   </span>
                 ),
               },
-              { clau: 'assist', titol: t.colAssist, cel: (a) => (resums[a.id] ? `${resums[a.id].pct_assistencia} %` : '—') },
+              { clau: 'assist', titol: t.colAssist, cel: (a) => (resums[a.id] && resums[a.id].dies_lectius > 0 ? <span title={`${resums[a.id].dies_assistits}/${resums[a.id].dies_lectius}`}>{resums[a.id].pct_assistencia} %</span> : '—') },
               { clau: 'saldo', titol: t.colSaldo, cel: (a) => (resums[a.id] ? <span className="hora">{saldo(resums[a.id].saldo_minuts)}</span> : '—') },
               {
                 clau: 'accions', titol: t.colAccions, dreta: true,
                 cel: (a) => (
-                  <span className="inline-flex flex-wrap justify-end gap-2">
-                    <Button variant="secundari" onClick={() => obreEdicio(a)}>{t.edita}</Button>
-                    <Button variant="secundari" onClick={() => setPinPer(a)}>{t.pin}</Button>
-                    <Button variant="fantasma" onClick={() => obreEdicio(a, a.estat === 'actiu' ? 'baixa' : 'actiu')}>{a.estat === 'actiu' ? t.donaBaixa : t.reactiva}</Button>
-                    {esAdmin && a.estat === 'baixa' ? <Button variant="perill" onClick={() => setElimina(a)}>{t.elimina}</Button> : null}
+                  <span className="inline-flex flex-wrap justify-end gap-1.5">
+                    <Button mida="petit" variant="secundari" onClick={() => obreEdicio(a)}>{t.edita}</Button>
+                    <Button mida="petit" variant="secundari" onClick={() => setPinPer(a)}>{t.pin}</Button>
+                    <Button mida="petit" variant="fantasma" onClick={() => obreEdicio(a, a.estat === 'actiu' ? 'baixa' : 'actiu')}>{a.estat === 'actiu' ? t.donaBaixa : t.reactiva}</Button>
+                    {esAdmin && a.estat === 'baixa' ? <Button mida="petit" variant="perill" onClick={() => setElimina(a)}>{t.elimina}</Button> : null}
                   </span>
                 ),
               },

@@ -8,8 +8,9 @@ import { supabase } from '../lib/supabase'
 import { Badge, Button, Card, DataTable, Empty, ErrorState, Field, Modal, Select, Spinner, Stat, Tabs, useToast } from '../ui'
 import type { To } from '../ui/Badge'
 import { useAuth } from './Auth'
-import { missatge } from './calTipus'
+import { COLS_EXCEPCIO, COLS_FESTIU, COLS_PERIODE, missatge, type Excepcio, type Festiu, type Periode } from './calTipus'
 import { useCursos } from './Cursos'
+import { useEstat } from './estat'
 
 type Alumne = { id: string; curs_id: string | null; num: number; nom: string; estat: 'actiu' | 'baixa'; sense_acces: boolean; data_inici: string | null; data_baixa: string | null }
 type Tot = {
@@ -32,6 +33,27 @@ type Event = { id: number; event: 'vinculat' | 'substituit' | 'desvinculat'; qua
 type Accio = { tipus: 'nou' | 'edita' | 'anula'; id?: number }
 
 const t = ca.fitxa
+const horaMadrid = (iso: string) =>
+  new Intl.DateTimeFormat('ca-ES', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso))
+
+/** Sessions lectives des de l'inici de l'alumne fins al final del curs (mateixes regles que el calendari del servidor). */
+function contaSessions(p: Periode[], f: Festiu[], e: Excepcio[], ini: string | null): number {
+  if (p.length === 0) return 0
+  const iniCurs = p.reduce((m, x) => (x.data_inici < m ? x.data_inici : m), p[0].data_inici)
+  const fiCurs = p.reduce((m, x) => (x.data_fi > m ? x.data_fi : m), p[0].data_fi)
+  const desde = ini && ini > iniCurs ? ini : iniCurs
+  const festius = new Set(f.map((x) => x.data))
+  const excepcions = new Set(e.map((x) => x.data))
+  let n = 0
+  for (const d = new Date(`${desde}T00:00:00Z`); d.toISOString().slice(0, 10) <= fiCurs; d.setUTCDate(d.getUTCDate() + 1)) {
+    const dia = d.toISOString().slice(0, 10)
+    if (festius.has(dia)) continue
+    if (excepcions.has(dia)) { n++; continue }
+    const dow = ((d.getUTCDay() + 6) % 7) + 1
+    if (p.some((x) => dia >= x.data_inici && dia <= x.data_fi && x.dies_setmana.includes(dow))) n++
+  }
+  return n
+}
 const dataHora = (iso: string) =>
   new Intl.DateTimeFormat('ca-ES', { timeZone: 'Europe/Madrid', dateStyle: 'short', timeStyle: 'short' }).format(new Date(iso))
 const NOTA_MAX = 300
@@ -59,15 +81,17 @@ export default function FitxaAlumne() {
   const [disps, setDisps] = useState<Disp[]>([])
   const [events, setEvents] = useState<Event[]>([])
   const [error, setError] = useState('')
-  const [pestanya, setPestanya] = useState('resum')
+  const [pestanya, setPestanya] = useEstat('fitxa.pestanya', 'resum')
+  const [totalSessions, setTotalSessions] = useState<number | null>(null)
 
   // Calendari
-  const [off, setOff] = useState(0)
+  const [off, setOff] = useEstat(`fitxa.mes.${id}`, 0)
   const [dies, setDies] = useState<Dia[] | null>(null)
   const [errDies, setErrDies] = useState('')
 
   // Correcció de marques
   const [diaCorr, setDiaCorr] = useState<string | null>(null)
+  const [marquesDia, setMarquesDia] = useState<Marca[] | null>(null)
   const [accio, setAccio] = useState<Accio | null>(null)
   const [fTipus, setFTipus] = useState<'ENTRADA' | 'SORTIDA'>('ENTRADA')
   const [fHora, setFHora] = useState('')
@@ -100,7 +124,18 @@ export default function FitxaAlumne() {
         rpcFormador<{ totals: Tot }>('f_resum_alumne', { p_alumne: id }),
       ])
       for (const x of [a, c, v, d, e]) if (x.error) throw x.error
-      setAlumne(a.data as Alumne)
+      const al = a.data as Alumne
+      setAlumne(al)
+      if (al.curs_id) {
+        const [pe, fe, ex] = await Promise.all([
+          supabase.from('periodes').select(COLS_PERIODE).eq('curs_id', al.curs_id),
+          supabase.from('festius').select(COLS_FESTIU).eq('curs_id', al.curs_id),
+          supabase.from('excepcions').select(COLS_EXCEPCIO).eq('curs_id', al.curs_id),
+        ])
+        setTotalSessions(pe.error || fe.error || ex.error ? null : contaSessions(pe.data as Periode[], fe.data as Festiu[], ex.data as Excepcio[], al.data_inici))
+      } else {
+        setTotalSessions(null)
+      }
       setPotDesvincular(Boolean((c.data as { formador_pot_desvincular: boolean }).formador_pot_desvincular))
       setAvisos((v.data ?? []) as Avis[])
       setDisps((d.data ?? []) as Disp[])
@@ -122,7 +157,16 @@ export default function FitxaAlumne() {
     }
   }, [id, des, fins])
 
+  // Les marques del dia es llegeixen directament: també hi són les d'abans de la data d'inici
+  const carregaMarques = useCallback(async (dia: string) => {
+    const { data, error: e } = await supabase.from('fitxatges').select('id,tipus,moment,origen')
+      .eq('alumne_id', id).eq('dia', dia).eq('anulat', false).order('moment').order('id')
+    if (e) { setErrCorr(missatge(e, ca.comu.errorGeneric)); setMarquesDia([]); return }
+    setMarquesDia((data ?? []).map((m) => ({ id: m.id as number, tipus: m.tipus as 'ENTRADA' | 'SORTIDA', hora: horaMadrid(m.moment as string), origen: m.origen as string })))
+  }, [id])
+
   useEffect(() => { void carregaBase() }, [carregaBase])
+  useEffect(() => { if (diaCorr) { setMarquesDia(null); void carregaMarques(diaCorr) } }, [diaCorr, carregaMarques])
   useEffect(() => { if (pestanya === 'calendari') void carregaDies() }, [pestanya, carregaDies])
 
   const refresca = async () => {
@@ -134,7 +178,6 @@ export default function FitxaAlumne() {
 
   const curs = cursos.find((c) => c.id === alumne.curs_id)
   const pot = esAdmin || potDesvincular
-  const diaObert = dies?.find((d) => d.dia === diaCorr) ?? null
 
   const obreDia = (dia: string, avis?: Avis) => {
     // El dia pot ser d'un altre mes (p. ex. un avís antic): cal carregar-lo perquè es vegin les marques reals
@@ -156,14 +199,14 @@ export default function FitxaAlumne() {
   }
   const tancaDia = () => { setDiaCorr(null); setAccio(null); setFAvis(null); setErrCorr('') }
 
-  const iniciaAccio = (a: Accio, m?: Marca, dia?: Dia) => {
+  const iniciaAccio = (a: Accio, m?: Marca) => {
     setAccio(a)
     setErrCorr('')
     setFMotiu('')
     setFAvis(null)
     if (a.tipus === 'edita' && m) { setFTipus(m.tipus); setFHora(m.hora) }
     if (a.tipus === 'nou') {
-      const ultima = dia?.marques[dia.marques.length - 1]
+      const ultima = marquesDia?.[marquesDia.length - 1]
       setFTipus(ultima?.tipus === 'ENTRADA' ? 'SORTIDA' : 'ENTRADA')
       setFHora('')
     }
@@ -187,6 +230,7 @@ export default function FitxaAlumne() {
       setAccio(null)
       setFAvis(null)
       await refresca()
+      if (diaCorr) await carregaMarques(diaCorr)
     } catch (x) {
       setErrCorr(missatge(x, ca.comu.errorGeneric))
     } finally {
@@ -255,11 +299,25 @@ export default function FitxaAlumne() {
 
       {pestanya === 'resum' && (resum ? (
         <Card className="grid grid-cols-2 gap-4 md:grid-cols-4">
-          <Stat etiqueta={ca.alumne.assistencia} valor={`${resum.pct_assistencia}%`} />
+          <Stat
+            etiqueta={t.assistFetes}
+            valor={resum.dies_lectius > 0 ? `${resum.pct_assistencia}%` : '—'}
+            nota={resum.dies_lectius > 0 ? t.deSessions(resum.dies_assistits, resum.dies_lectius) : t.capSessioFeta}
+          />
+          <Stat
+            etiqueta={t.progres}
+            valor={totalSessions ? `${resum.dies_lectius} / ${totalSessions}` : '—'}
+            nota={totalSessions ? t.delCurs(Math.round((100 * resum.dies_lectius) / totalSessions)) : t.senseCalendari}
+          />
+          <Stat
+            etiqueta={t.assistTotal}
+            valor={totalSessions ? `${Math.round((100 * resum.dies_assistits) / totalSessions)}%` : '—'}
+            nota={totalSessions ? t.deSessions(resum.dies_assistits, totalSessions) : undefined}
+          />
+          <Stat etiqueta={ca.alumne.faltes} valor={resum.faltes} nota={`${t.avisades}: ${resum.faltes_avisades} · ${t.senseAvis}: ${resum.faltes_sense_avis}`} />
           <Stat etiqueta={ca.alumne.horesFetes} valor={durada(resum.minuts_ordinaris)} nota={`${ca.alumne.horesEsperades}: ${durada(resum.minuts_esperats)}`} />
           <Stat etiqueta={ca.alumne.saldo} valor={<span className={resum.saldo_minuts < 0 ? 'text-er-fg' : resum.saldo_minuts > 0 ? 'text-ok-fg' : ''}>{saldo(resum.saldo_minuts)}</span>} />
-          <Stat etiqueta={ca.alumne.faltes} valor={resum.faltes} nota={`${t.avisades}: ${resum.faltes_avisades} · ${t.senseAvis}: ${resum.faltes_sense_avis}`} />
-          <div className="col-span-2 rounded-xl border border-in-vora bg-in-bg p-3 text-in-fg md:col-span-4">
+          <div className="col-span-2 rounded-xl border border-in-vora bg-in-bg p-3 text-in-fg">
             <p className="text-[13px] font-semibold">{ca.alumne.ampliades} · {ca.alumne.ampliadesNota}</p>
             <p className="hora text-xl">{durada(resum.minuts_ampliats)}</p>
           </div>
@@ -271,7 +329,7 @@ export default function FitxaAlumne() {
         <div className="grid gap-3">
           <div className="flex items-center justify-between gap-2">
             <Button variant="secundari" aria-label={ca.alumne.mesAnterior} onClick={() => { setDies(null); setOff(off - 1) }}>‹</Button>
-            <h2 className="font-bold capitalize">{titolMes}</h2>
+            <h2 className="font-bold first-letter:uppercase">{titolMes}</h2>
             <Button variant="secundari" aria-label={ca.alumne.mesSeguent} disabled={off >= 0} onClick={() => { setDies(null); setOff(off + 1) }}>›</Button>
           </div>
           {errDies ? <ErrorState titol={errDies} onReintenta={() => void carregaDies()} /> : null}
@@ -282,7 +340,7 @@ export default function FitxaAlumne() {
             return (
               <Card key={d.dia} className="flex flex-col gap-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="font-bold capitalize">{formataData(d.dia)}</p>
+                  <p className="font-bold first-letter:uppercase">{formataData(d.dia)}</p>
                   <div className="flex items-center gap-2">
                     <Badge to={e.to}>{e.text}</Badge>
                     <Button variant="secundari" onClick={() => obreDia(d.dia)}>{t.corregeix}</Button>
@@ -317,7 +375,7 @@ export default function FitxaAlumne() {
           {avisos.map((a) => (
             <Card key={a.id} className="flex flex-col gap-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="font-bold">{ca.alumne.categories[a.categoria] ?? a.categoria} · <span className="capitalize">{formataData(a.data)}</span></p>
+                <p className="font-bold">{ca.alumne.categories[a.categoria] ?? a.categoria} · <span className="first-letter:uppercase">{formataData(a.data)}</span></p>
                 <Badge to={a.estat === 'nou' ? 'pe' : 'ok'}>{a.estat === 'nou' ? t.nou : t.revisat}</Badge>
               </div>
               {a.marca_indicada ? <p className="text-[15px]">{a.marca_indicada === 'ENTRADA' ? ca.alumne.entrada : ca.alumne.sortida}{a.hora_indicada ? <> · <span className="hora">{hhmm(a.hora_indicada)}</span></> : null}</p> : null}
@@ -366,8 +424,10 @@ export default function FitxaAlumne() {
       {/* Correcció de marques d'un dia */}
       <Modal obert={diaCorr !== null} titol={diaCorr ? `${t.corregeix} · ${formataData(diaCorr)}` : t.corregeix} onTanca={tancaDia}>
         <div className="grid gap-4">
-          {diaObert && diaObert.marques.length === 0 ? <p className="text-text2">{t.capMarca}</p> : null}
-          {diaObert?.marques.map((m) => (
+          {diaCorr && alumne.data_inici && diaCorr < alumne.data_inici ? <p className="rounded-xl border border-av-vora bg-av-bg p-2 text-[14px] text-av-fg">{t.diaAbansInici(dataCurta(alumne.data_inici))}</p> : null}
+          {marquesDia === null ? <Spinner /> : null}
+          {marquesDia?.length === 0 ? <p className="text-text2">{t.capMarca}</p> : null}
+          {marquesDia?.map((m) => (
             <div key={m.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-vora p-2">
               <p><span className="text-text2">{m.tipus === 'ENTRADA' ? ca.alumne.entrada : ca.alumne.sortida}</span> <span className="hora">{m.hora}</span> <span className="text-[13px] text-text2">({t.origens[m.origen] ?? m.origen})</span></p>
               <div className="flex gap-2">
@@ -376,7 +436,7 @@ export default function FitxaAlumne() {
               </div>
             </div>
           ))}
-          {!accio ? <Button onClick={() => iniciaAccio({ tipus: 'nou' }, undefined, diaObert ?? undefined)}>{t.afegeix}</Button> : (
+          {!accio ? <Button disabled={marquesDia === null} onClick={() => iniciaAccio({ tipus: 'nou' })}>{t.afegeix}</Button> : (
             <div className="grid gap-3 rounded-xl border border-vora bg-elevat p-3">
               <p className="font-bold">{accio.tipus === 'nou' ? t.afegeix : accio.tipus === 'edita' ? t.edita : t.anula}</p>
               {accio.tipus !== 'anula' ? (
