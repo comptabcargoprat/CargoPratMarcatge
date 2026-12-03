@@ -155,11 +155,16 @@ export default function Alumnes() {
               {
                 clau: 'accions', titol: t.colAccions, dreta: true,
                 cel: (a) => (
-                  <span className="inline-flex flex-wrap justify-end gap-1.5">
+                  <span className="inline-grid grid-cols-[4.5rem_3.5rem_7.5rem_5.5rem] justify-end gap-1.5">
                     <Button mida="petit" variant="secundari" onClick={() => obreEdicio(a)}>{t.edita}</Button>
                     <Button mida="petit" variant="secundari" onClick={() => setPinPer(a)}>{t.pin}</Button>
-                    <Button mida="petit" variant="fantasma" onClick={() => obreEdicio(a, a.estat === 'actiu' ? 'baixa' : 'actiu')}>{a.estat === 'actiu' ? t.donaBaixa : t.reactiva}</Button>
-                    {esAdmin && a.estat === 'baixa' ? <Button mida="petit" variant="perill" onClick={() => setElimina(a)}>{t.elimina}</Button> : null}
+                    <Button mida="petit" variant="secundari" onClick={() => obreEdicio(a, a.estat === 'actiu' ? 'baixa' : 'actiu')}>{a.estat === 'actiu' ? t.donaBaixa : t.reactiva}</Button>
+                    <Button
+                      mida="petit" variant="perill"
+                      disabled={!esAdmin || a.estat !== 'baixa'}
+                      title={!esAdmin ? t.eliminaNomesAdmin : a.estat !== 'baixa' ? t.eliminaNomesBaixa : undefined}
+                      onClick={() => setElimina(a)}
+                    >{t.elimina}</Button>
                   </span>
                 ),
               },

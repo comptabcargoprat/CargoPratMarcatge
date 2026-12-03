@@ -1,7 +1,9 @@
-import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { useEffect } from 'react'
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { ca } from '../i18n/ca'
 import { Empty, Logo, Select, Tema, ToastProvider } from '../ui'
 import { useAuth } from './Auth'
+import { useEstat } from './estat'
 import { CursosProvider, useCursos } from './Cursos'
 import Alumnes from './Alumnes'
 import Avui from './Avui'
@@ -59,7 +61,16 @@ export default function Consola() {
   const { esAdmin } = useAuth()
   const items = ITEMS.filter((i) => !i.admin || esAdmin)
   // A «Alumnes» el curs es tria a la pròpia pantalla (filtre i assignació), no a la capçalera
-  const enAlumnes = useLocation().pathname.includes('/alumnes')
+  const { pathname } = useLocation()
+  const enAlumnes = pathname.includes('/alumnes')
+  // En tornar a una secció s'obre on s'havia deixat (p. ex. la fitxa d'un alumne); si ja hi ets, el menú porta a l'inici
+  const seccio = pathname.split('/')[2] ?? ''
+  const [rutes, setRutes] = useEstat<Record<string, string>>('rutes', {})
+  useEffect(() => {
+    if (seccio && rutes[seccio] !== pathname) setRutes({ ...rutes, [seccio]: pathname })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname])
+  const desti = (ruta: string) => (seccio === ruta ? `/formador/${ruta}` : rutes[ruta] ?? `/formador/${ruta}`)
   return (
     <CursosProvider>
       <Tema mode="clar">
@@ -68,9 +79,9 @@ export default function Consola() {
             <nav aria-label={ca.formador.barraLateral} className="no-imprimir hidden w-56 shrink-0 flex-col gap-1 border-r border-vora bg-targeta p-3 md:flex">
               <div className="mb-3 px-1"><Logo mida="menu" /></div>
               {items.map((i) => (
-                <NavLink key={i.ruta} to={`/formador/${i.ruta}`} className={classeNav}>
+                <Link key={i.ruta} to={desti(i.ruta)} aria-current={seccio === i.ruta ? 'page' : undefined} className={classeNav({ isActive: seccio === i.ruta })}>
                   {ca.formador.nav[i.clau]}
-                </NavLink>
+                </Link>
               ))}
             </nav>
             <div className="flex min-w-0 flex-1 flex-col">
@@ -99,9 +110,9 @@ export default function Consola() {
           </div>
           <nav aria-label={ca.formador.barraLateral} className="no-imprimir fixed inset-x-0 bottom-0 z-40 flex overflow-x-auto border-t border-vora bg-targeta md:hidden">
             {items.map((i) => (
-              <NavLink key={i.ruta} to={`/formador/${i.ruta}`} className={classeNavMobil}>
+              <Link key={i.ruta} to={desti(i.ruta)} aria-current={seccio === i.ruta ? 'page' : undefined} className={classeNavMobil({ isActive: seccio === i.ruta })}>
                 {ca.formador.nav[i.clau]}
-              </NavLink>
+              </Link>
             ))}
           </nav>
         </ToastProvider>

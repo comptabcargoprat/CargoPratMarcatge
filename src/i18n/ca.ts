@@ -650,6 +650,8 @@ export const ca = {
     edBaixaAvis: 'Les marques de l\'alumne es conserven.',
     senseAcces: 'Sense accés',
     elimina: 'Elimina',
+    eliminaNomesBaixa: 'Només es poden eliminar alumnes de baixa. Dona\'l de baixa primer.',
+    eliminaNomesAdmin: 'Només un administrador pot eliminar alumnes.',
     elimTitol: 'Eliminar definitivament?',
     elimText: (n: string, num: number) => `S'eliminarà #${num} ${n} i tot el que té: marques, avisos, PIN i dispositius. No es pot desfer. Només s'haurien d'eliminar alumnes de prova, errors o casos puntuals.`,
     elimSi: 'Elimina definitivament',
