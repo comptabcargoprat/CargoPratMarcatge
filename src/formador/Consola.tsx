@@ -8,6 +8,7 @@ import { CursosProvider, useCursos } from './Cursos'
 import Alumnes from './Alumnes'
 import Avui from './Avui'
 import FitxaAlumne from './FitxaAlumne'
+import SenseSortida from './SenseSortida'
 import Calendari from './Calendari'
 import Compte from './Compte'
 import Configuracio from './Configuracio'
@@ -62,7 +63,7 @@ export default function Consola() {
   const items = ITEMS.filter((i) => !i.admin || esAdmin)
   // A «Alumnes» el curs es tria a la pròpia pantalla (filtre i assignació), no a la capçalera
   const { pathname } = useLocation()
-  const enAlumnes = pathname.includes('/alumnes')
+  const enAlumnes = pathname.includes('/alumnes') || pathname.includes('/sense-sortida')
   // En tornar a una secció s'obre on s'havia deixat (p. ex. la fitxa d'un alumne); si ja hi ets, el menú porta a l'inici
   const seccio = pathname.split('/')[2] ?? ''
   const [rutes, setRutes] = useEstat<Record<string, string>>('rutes', {})
@@ -100,7 +101,8 @@ export default function Consola() {
                   <Route path="alumnes" element={<Alumnes />} />
                   <Route path="alumnes/:id" element={<FitxaAlumne />} />
                   <Route path="avui" element={<Avui />} />
-                  {ITEMS.filter((i) => !['configuracio', 'compte', 'cursos', 'calendari', 'alumnes', 'avui'].includes(i.clau)).map((i) => (
+                  <Route path="sense-sortida" element={<SenseSortida />} />
+                  {ITEMS.filter((i) => !['configuracio', 'compte', 'cursos', 'calendari', 'alumnes', 'avui', 'senseSortida'].includes(i.clau)).map((i) => (
                     <Route key={i.ruta} path={`${i.ruta}/*`} element={<Properament clau={i.clau} />} />
                   ))}
                   <Route path="*" element={<Navigate to="avui" replace />} />
