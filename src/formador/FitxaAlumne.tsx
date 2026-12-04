@@ -11,6 +11,7 @@ import { useAuth } from './Auth'
 import { COLS_EXCEPCIO, COLS_FESTIU, COLS_PERIODE, missatge, type Excepcio, type Festiu, type Periode } from './calTipus'
 import { useCursos } from './Cursos'
 import { useEstat } from './estat'
+import { useNotaMax } from './notaMax'
 
 type Alumne = { id: string; curs_id: string | null; num: number; nom: string; estat: 'actiu' | 'baixa'; sense_acces: boolean; data_inici: string | null; data_baixa: string | null }
 type Tot = {
@@ -56,7 +57,6 @@ function contaSessions(p: Periode[], f: Festiu[], e: Excepcio[], ini: string | n
 }
 const dataHora = (iso: string) =>
   new Intl.DateTimeFormat('ca-ES', { timeZone: 'Europe/Madrid', dateStyle: 'short', timeStyle: 'short' }).format(new Date(iso))
-const NOTA_MAX = 300
 
 function estatDia(d: Dia): { to: To; text: string } {
   if (!d.lectiu) return d.tipus === 'festiu' ? { to: 'er', text: ca.alumne.estFestiu(d.motiu) } : { to: 'ne', text: ca.alumne.estNoLectiu(d.motiu) }
@@ -73,6 +73,7 @@ export default function FitxaAlumne() {
   const { esAdmin } = useAuth()
   const { cursos } = useCursos()
   const avisa = useToast()
+  const NOTA_MAX = useNotaMax()
 
   const [alumne, setAlumne] = useState<Alumne | null>(null)
   const [potDesvincular, setPotDesvincular] = useState(false)
@@ -466,7 +467,10 @@ export default function FitxaAlumne() {
           <div>
             <label htmlFor="nota-avis" className="mb-1 block text-[15px] font-semibold">{t.nota}</label>
             <textarea id="nota-avis" rows={3} value={nota} maxLength={NOTA_MAX} onChange={(e) => setNota(e.target.value)} className="w-full rounded-xl border border-vora bg-fons p-3 text-[16px] text-text" />
-            <p className="hora mt-1 text-right text-[13px] text-text2">{nota.length}/{NOTA_MAX}</p>
+            <div className="mt-1 flex flex-wrap justify-between gap-2 text-[13px] text-text2">
+              <span>{ca.avisosPantalla.notaAjuda} <span className="font-semibold">{ca.avisosPantalla.notaSalut}</span></span>
+              <span className="hora">{nota.length}/{NOTA_MAX}</span>
+            </div>
           </div>
           {errAcc ? <p role="alert" className="text-[13px] font-semibold text-er-fg">{errAcc}</p> : null}
           <div className="flex flex-wrap justify-end gap-2">

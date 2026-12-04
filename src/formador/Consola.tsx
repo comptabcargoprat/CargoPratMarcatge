@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { ca } from '../i18n/ca'
-import { Empty, Logo, Select, Tema, ToastProvider } from '../ui'
+import { Logo, Select, Tema, ToastProvider } from '../ui'
 import { useAuth } from './Auth'
 import { useEstat } from './estat'
 import { CursosProvider, useCursos } from './Cursos'
@@ -13,6 +13,10 @@ import Calendari from './Calendari'
 import Compte from './Compte'
 import Configuracio from './Configuracio'
 import GestioCursos from './GestioCursos'
+import Avisos from './Avisos'
+import Informes from './Informes'
+import Formadors from './Formadors'
+import Auditoria from './Auditoria'
 
 type Item = { ruta: string; clau: string; admin?: boolean }
 const ITEMS: Item[] = [
@@ -28,15 +32,6 @@ const ITEMS: Item[] = [
   { ruta: 'auditoria', clau: 'auditoria', admin: true },
   { ruta: 'compte', clau: 'compte' },
 ]
-
-function Properament({ clau }: { clau: string }) {
-  return (
-    <div className="grid gap-4">
-      <h1 className="text-2xl font-bold">{ca.formador.nav[clau]}</h1>
-      <Empty titol={ca.formador.nav[clau]} text={ca.formador.properament} />
-    </div>
-  )
-}
 
 function SelectorCurs() {
   const { cursos, cursId, setCursId } = useCursos()
@@ -102,9 +97,10 @@ export default function Consola() {
                   <Route path="alumnes/:id" element={<FitxaAlumne />} />
                   <Route path="avui" element={<Avui />} />
                   <Route path="sense-sortida" element={<SenseSortida />} />
-                  {ITEMS.filter((i) => !['configuracio', 'compte', 'cursos', 'calendari', 'alumnes', 'avui', 'senseSortida'].includes(i.clau)).map((i) => (
-                    <Route key={i.ruta} path={`${i.ruta}/*`} element={<Properament clau={i.clau} />} />
-                  ))}
+                  <Route path="avisos" element={<Avisos />} />
+                  <Route path="informes" element={<Informes />} />
+                  <Route path="formadors" element={esAdmin ? <Formadors /> : <Navigate to="/formador/avui" replace />} />
+                  <Route path="auditoria" element={esAdmin ? <Auditoria /> : <Navigate to="/formador/avui" replace />} />
                   <Route path="*" element={<Navigate to="avui" replace />} />
                 </Routes>
               </main>

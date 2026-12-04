@@ -123,3 +123,10 @@ input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-dat
   .zona-impressio.llista th, .zona-impressio.llista td { border-bottom: 1px solid #999; padding: 0.25cm 0.2cm; text-align: left; font-size: 12pt; }
   .zona-impressio.llista td.pin { font-family: 'JetBrains Mono', monospace; font-size: 14pt; letter-spacing: 0.15em; }
 }
+
+/* Informe imprès (F6): taula més compacta i logo petit a la capçalera */
+@media print {
+  .zona-impressio.informe .logo-informe { display: block; height: 1.4cm; width: auto; margin-bottom: 0.4cm; }
+  .zona-impressio.informe th, .zona-impressio.informe td { font-size: 9pt; padding: 0.12cm 0.15cm; }
+  .zona-impressio.informe h1 { font-size: 16pt; }
+}
