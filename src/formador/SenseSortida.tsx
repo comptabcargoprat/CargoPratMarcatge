@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { ca } from '../i18n/ca'
 import { rpcFormador } from '../lib/api'
 import { hhmm, momentMadrid } from '../lib/dates'
@@ -8,6 +8,7 @@ import { supabase } from '../lib/supabase'
 import { Badge, Button, DataTable, Empty, ErrorState, Field, Modal, Select, Spinner, useToast } from '../ui'
 import { missatge } from './calTipus'
 import { useCursos } from './Cursos'
+import { MotiuCamp } from './MotiuCamp'
 import { useEstat } from './estat'
 
 type Fila = { alumne_id: string; nom: string; curs_id: string | null; dia: string; hora_entrada: string; fitxatge_id: number }
@@ -23,6 +24,8 @@ export default function SenseSortida() {
   const [desat, setFiltre] = useEstat<string>('sensesortida.curs', TOTS, 'local')
   const filtre = !carregat || desat === TOTS || cursos.some((c) => c.id === desat) ? desat : TOTS
   const [files, setFiles] = useState<Fila[] | null>(null)
+  const [params, setParams] = useSearchParams()
+  const alumneF = params.get('alumne')
   const [avisos, setAvisos] = useState<AvisRes[]>([])
   const [error, setError] = useState('')
 
@@ -69,7 +72,7 @@ export default function SenseSortida() {
     setFila(f)
     setAvisId(a?.id ?? null)
     setHora(a?.marca_indicada === 'SORTIDA' && a.hora_indicada ? hhmm(a.hora_indicada) : fiCurs ? hhmm(fiCurs) : '')
-    setMotiu(a ? `${ca.fitxa.motiuAvis}: ${ca.alumne.categories[a.categoria] ?? a.categoria}` : t.motiuDefecte)
+    setMotiu(a ? ca.fitxa.motiuAvis : t.motiuDefecte)
     setErrForm('')
   }
 
@@ -92,6 +95,8 @@ export default function SenseSortida() {
     }
   }
 
+  const llista = (files ?? []).filter((f) => !alumneF || f.alumne_id === alumneF)
+
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -103,12 +108,19 @@ export default function SenseSortida() {
       </div>
       <p className="text-text2">{t.ajuda}</p>
 
+      {alumneF ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge to="in">{t.nomesAlumne(files?.find((f) => f.alumne_id === alumneF)?.nom ?? '…')}</Badge>
+          <Button variant="fantasma" mida="petit" onClick={() => setParams({})}>{t.mostraTots}</Button>
+        </div>
+      ) : null}
+
       {error && !files ? <ErrorState titol={t.errorCarrega} detall={error} onReintenta={() => void carrega()} /> : null}
       {!files && !error ? <Spinner etiqueta={ca.comu.carregant} /> : null}
-      {files && files.length === 0 ? <Empty titol={t.cap} text={t.capText} /> : null}
-      {files && files.length > 0 ? (
+      {files && llista.length === 0 ? <Empty titol={t.cap} text={t.capText} /> : null}
+      {files && llista.length > 0 ? (
         <DataTable
-          files={files}
+          files={llista}
           id={(f) => String(f.fitxatge_id)}
           columnes={[
             { clau: 'nom', titol: t.colAlumne, cel: (f) => <Link to={`/formador/alumnes/${f.alumne_id}`} className="font-semibold text-enllac underline">{f.nom}</Link> },
@@ -138,7 +150,7 @@ export default function SenseSortida() {
           <div className="grid gap-3">
             <p><span className="font-semibold">{fila.nom}</span> · <span>{formataData(fila.dia)}</span> · {t.colEntrada.toLowerCase()} <span className="hora">{fila.hora_entrada}</span></p>
             <Field etiqueta={ca.fitxa.hora} type="time" value={hora} onChange={(e) => setHora(e.target.value)} />
-            <Field etiqueta={ca.fitxa.motiu} ajuda={ca.fitxa.motiuAjuda} value={motiu} onChange={(e) => setMotiu(e.target.value)} maxLength={200} />
+            <MotiuCamp etiqueta={ca.fitxa.motiu} ajuda={ca.fitxa.motiuAjuda} opcions={ca.motius.crea} valor={motiu} onCanvi={setMotiu} />
             {errForm ? <p role="alert" className="text-[13px] font-semibold text-er-fg">{errForm}</p> : null}
             <div className="flex flex-wrap justify-end gap-2">
               <Button variant="secundari" onClick={() => setFila(null)}>{ca.comu.cancela}</Button>

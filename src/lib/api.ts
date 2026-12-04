@@ -8,7 +8,7 @@ export type RespostaAlumne<T = Record<string, unknown>> =
 
 export type AuthAlumne =
   | { canal: 'mobil'; token: string; dispositiu: string }
-  | { canal: 'pc'; token: string; alias: string; pin: string }
+  | { canal: 'pc'; token: string; alias: string; pin: string; equip?: string }
 
 export async function rpcAlumne<T = Record<string, unknown>>(
   nom: string,

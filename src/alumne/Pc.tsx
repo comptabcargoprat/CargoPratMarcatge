@@ -8,6 +8,8 @@ import Sessio from './Sessio'
 import type { Estat } from './tipus'
 
 const SEGONS = 60
+const CLAU_EQUIP = 'cpm.equip'
+const equipDesat = () => { try { return localStorage.getItem(CLAU_EQUIP) ?? '' } catch { return '' } }
 
 /** S7 Sessió PC (#/pc/:tokenPc): nom + PIN a cada acció, només en memòria, tancament als 60 s. */
 export default function Pc() {
@@ -15,6 +17,7 @@ export default function Pc() {
   const [sessio, setSessio] = useState<{ auth: AuthAlumne; estat: Estat } | null>(null)
   const [nom, setNom] = useState('')
   const [pin, setPin] = useState('')
+  const [equip, setEquip] = useState(equipDesat)
   const [err, setErr] = useState('')
   const [caducat, setCaducat] = useState(false)
   const [avis, setAvis] = useState('')
@@ -47,7 +50,9 @@ export default function Pc() {
     setErr(''); setAvis('')
     if (nom.trim().length < 2 || !/^\d{4}$/.test(pin)) return setErr(ca.alumne.pinFalta)
     setCarregant(true)
-    const auth: AuthAlumne = { canal: 'pc', token: tokenPc, alias: nom, pin }
+    const nomEquip = equip.trim().slice(0, 40)
+    try { localStorage.setItem(CLAU_EQUIP, nomEquip) } catch { /* mode privat: no es recorda */ }
+    const auth: AuthAlumne = { canal: 'pc', token: tokenPc, alias: nom, pin, ...(nomEquip ? { equip: nomEquip } : {}) }
     const r = await rpcAlumne<Estat>('alumne_estat', { p_auth: auth })
     setCarregant(false)
     if (r.ok) return setSessio({ auth, estat: r as unknown as Estat })
@@ -94,6 +99,8 @@ export default function Pc() {
             onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
             type="password" inputMode="numeric" autoComplete="off" maxLength={4} name="cpm-pc-pin"
             onKeyDown={(e) => { if (e.key === 'Enter') void entra() }} />
+          <Field etiqueta={ca.alumne.equip} ajuda={ca.alumne.equipAjuda} value={equip} onChange={(e) => setEquip(e.target.value.slice(0, 40))}
+            autoComplete="off" spellCheck={false} name="cpm-pc-equip" />
           {err && <p role="alert" className="flex items-start gap-2 text-[15px] font-semibold text-er-fg"><Icona nom="alerta" className="mt-1 h-4 w-4 shrink-0" />{err}</p>}
           <Button carregant={carregant} onClick={entra}>{ca.alumne.entra}</Button>
         </Card>

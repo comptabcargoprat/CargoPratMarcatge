@@ -2,13 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ca } from '../i18n/ca'
 import { rpcFormador } from '../lib/api'
-import { avuiIso, dataCurta, diesDelMes, iso, parteData } from '../lib/dates'
+import { avuiIso, dataCurta } from '../lib/dates'
 import { durada, saldo } from '../lib/format'
 import { imprimeixZona } from '../lib/imprimeix'
 import { Badge, Button, CampData, DataTable, Empty, ErrorState, Select, Spinner, useToast } from '../ui'
 import { missatge } from './calTipus'
 import { useCursos } from './Cursos'
 import { useEstat } from './estat'
+import { periodeDe, type Preset } from './periode'
 
 type Tot = {
   dies_lectius: number; dies_assistits: number; faltes: number; faltes_avisades: number; faltes_sense_avis: number
@@ -18,19 +19,6 @@ type Tot = {
 type Fila = { alumne_id: string; nom: string; estat: 'actiu' | 'baixa'; totals: Tot }
 
 const t = ca.informes
-type Preset = 'curs' | 'mes' | 'mesAnt' | 'mida'
-
-/** Primer i últim dia d'un mes (any, mes 1-12). */
-const mesDe = (a: number, m: number) => ({ des: iso(a, m, 1), fins: iso(a, m, diesDelMes(a, m)) })
-
-function periodeDe(p: Preset, des: string, fins: string): { des: string | null; fins: string | null } {
-  if (p === 'curs') return { des: null, fins: null }
-  const { a, m } = parteData(avuiIso())
-  if (p === 'mes') return mesDe(a, m)
-  if (p === 'mesAnt') return m === 1 ? mesDe(a - 1, 12) : mesDe(a, m - 1)
-  return { des: des || null, fins: fins || null }
-}
-
 /** «Curs de prova» → «CursDeProva» (els noms de fitxer porten punt com a separador, mai guió baix). */
 const camel = (s: string) =>
   s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^A-Za-z0-9]+/).filter(Boolean).map((x) => x[0].toUpperCase() + x.slice(1)).join('')
