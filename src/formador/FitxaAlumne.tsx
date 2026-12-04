@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, Navigate, useParams } from 'react-router-dom'
 import { ca } from '../i18n/ca'
 import { rpcFormador } from '../lib/api'
 import { dataCurta, hhmm, momentMadrid } from '../lib/dates'
@@ -82,6 +82,7 @@ export default function FitxaAlumne() {
   const [disps, setDisps] = useState<Disp[]>([])
   const [events, setEvents] = useState<Event[]>([])
   const [error, setError] = useState('')
+  const [noExisteix, setNoExisteix] = useState(false)
   const [pestanya, setPestanya] = useEstat('fitxa.pestanya', 'resum')
   const [totalSessions, setTotalSessions] = useState<number | null>(null)
 
@@ -117,14 +118,18 @@ export default function FitxaAlumne() {
   const carregaBase = useCallback(async () => {
     try {
       const [a, c, v, d, e, r] = await Promise.all([
-        supabase.from('alumnes').select('id,curs_id,num,nom,estat,sense_acces,data_inici,data_baixa').eq('id', id).single(),
-        supabase.from('config').select('formador_pot_desvincular').eq('id', 1).single(),
+        supabase.from('alumnes').select('id,curs_id,num,nom,estat,sense_acces,data_inici,data_baixa').eq('id', id).maybeSingle(),
+        supabase.from('config').select('formador_pot_desvincular').eq('id', 1).maybeSingle(),
         supabase.from('avisos').select('id,data,categoria,comentari,marca_indicada,hora_indicada,estat,nota_formador,creat_el').eq('alumne_id', id).order('data', { ascending: false }).order('creat_el', { ascending: false }),
         supabase.from('dispositius').select('id,info,estat,vinculat_el,ultim_us,desvinculat_el,desvinculat_motiu').eq('alumne_id', id).order('vinculat_el', { ascending: false }),
         supabase.from('dispositiu_events').select('id,event,quan,detall').eq('alumne_id', id).order('quan', { ascending: false }).limit(50),
         rpcFormador<{ totals: Tot }>('f_resum_alumne', { p_alumne: id }),
       ])
       for (const x of [a, c, v, d, e]) if (x.error) throw x.error
+      if (!a.data) {
+        setNoExisteix(true)
+        return
+      }
       const al = a.data as Alumne
       setAlumne(al)
       if (al.curs_id) {
@@ -137,7 +142,7 @@ export default function FitxaAlumne() {
       } else {
         setTotalSessions(null)
       }
-      setPotDesvincular(Boolean((c.data as { formador_pot_desvincular: boolean }).formador_pot_desvincular))
+      setPotDesvincular(Boolean((c.data as { formador_pot_desvincular: boolean } | null)?.formador_pot_desvincular))
       setAvisos((v.data ?? []) as Avis[])
       setDisps((d.data ?? []) as Disp[])
       setEvents((e.data ?? []) as Event[])
@@ -174,6 +179,8 @@ export default function FitxaAlumne() {
     await Promise.all([carregaBase(), pestanya === 'calendari' || diaCorr ? carregaDies() : Promise.resolve()])
   }
 
+  // L'alumne ja no existeix (eliminat): el menú recordava aquesta fitxa; es torna a la llista
+  if (noExisteix) return <Navigate to="/formador/alumnes" replace />
   if (error && !alumne) return <ErrorState titol={t.errorCarrega} detall={error} onReintenta={() => void carregaBase()} />
   if (!alumne) return <Spinner etiqueta={ca.comu.carregant} />
 
