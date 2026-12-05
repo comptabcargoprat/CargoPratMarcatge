@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ca } from '../i18n/ca'
 import { rpcFormador } from '../lib/api'
 import { avuiIso, dowIso, hhmm, iso, nomMes } from '../lib/dates'
-import { Badge, Button, ErrorState, Spinner } from '../ui'
+import { Badge, Button, ErrorState, Glif, Spinner } from '../ui'
 import { CLASSES_TO, presentacio, TO_TIPUS, type DiaMes, type Excepcio, type Festiu, type Periode } from './calTipus'
 
 const LLEGENDA = ['lectiu', 'festiu', 'no_lectiu', 'horari_especial', 'lectiu_extra']
@@ -51,9 +51,9 @@ export function CalMes({ cursId, versio, periodes, festius, excepcions, onDia }:
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Button variant="secundari" aria-label={t.mesAnterior} onClick={() => mou(-1)}>‹</Button>
+          <Button variant="secundari" aria-label={t.mesAnterior} onClick={() => mou(-1)}><Glif nom="esquerra" glif="‹" /></Button>
           <h2 className="min-w-44 text-center text-xl font-bold" aria-live="polite">{nomMes(a, m)}</h2>
-          <Button variant="secundari" aria-label={t.mesSeguent} onClick={() => mou(1)}>›</Button>
+          <Button variant="secundari" aria-label={t.mesSeguent} onClick={() => mou(1)}><Glif nom="dreta" glif="›" /></Button>
         </div>
         <Button variant="fantasma" onClick={vesAvui}>{t.iAra}</Button>
       </div>

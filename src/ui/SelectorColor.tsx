@@ -1,5 +1,6 @@
 import { useId } from 'react'
 import { ca } from '../i18n/ca'
+import { Glif } from './Icona'
 import { CLASSES_TO, COLORS, type Color } from '../formador/calTipus'
 
 /** Tria de color amb mostres que també porten text (l'estat mai només per color). */
@@ -19,7 +20,7 @@ export function SelectorColor({ valor, onCanvi }: { valor: Color | null; onCanvi
           return (
             <label key={o.v ?? 'defecte'} className={`flex min-h-11 cursor-pointer items-center gap-1 rounded-xl border px-3 text-[15px] font-semibold ${o.classe} ${on ? 'ring-2 ring-primari ring-offset-2 ring-offset-fons' : ''}`}>
               <input type="radio" name={nom} className="sr-only" checked={on} onChange={() => onCanvi(o.v)} />
-              <span aria-hidden="true">{on ? '✓ ' : ''}</span>
+              <span aria-hidden="true">{on ? <Glif nom="ok" glif="✓ " className="inline h-4 w-4" /> : ''}</span>
               {o.text}
             </label>
           )

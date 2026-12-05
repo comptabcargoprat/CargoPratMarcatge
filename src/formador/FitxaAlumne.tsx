@@ -5,7 +5,7 @@ import { rpcFormador } from '../lib/api'
 import { avuiIso, dataCurta, hhmm, momentMadrid } from '../lib/dates'
 import { data as formataData, durada, saldo } from '../lib/format'
 import { supabase } from '../lib/supabase'
-import { Badge, Button, Card, CampData, DataTable, Empty, ErrorState, Field, Modal, Select, Spinner, Stat, Tabs, useToast } from '../ui'
+import { Badge, Button, Card, CampData, DataTable, Empty, ErrorState, Field, Glif, Modal, Select, Spinner, Stat, Tabs, useToast } from '../ui'
 import type { To } from '../ui/Badge'
 import { useAuth } from './Auth'
 import { COLS_EXCEPCIO, COLS_FESTIU, COLS_PERIODE, missatge, type Excepcio, type Festiu, type Periode } from './calTipus'
@@ -303,7 +303,7 @@ export default function FitxaAlumne() {
 
   return (
     <div className="grid gap-4">
-      <Link to="/formador/alumnes" className="text-[15px] font-semibold text-enllac underline">← {t.enrere}</Link>
+      <Link to="/formador/alumnes" className="text-[15px] font-semibold text-enllac underline"><Glif nom="enrere" glif="←" className="inline h-4 w-4 align-[-3px]" /> {t.enrere}</Link>
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold">{alumne.nom}</h1>
         <span className="hora text-text2">#{alumne.num}</span>
@@ -378,9 +378,9 @@ export default function FitxaAlumne() {
       {pestanya === 'calendari' && (
         <div className="grid gap-3">
           <div className="flex items-center justify-between gap-2">
-            <Button variant="secundari" aria-label={ca.alumne.mesAnterior} onClick={() => { setDies(null); setOff(off - 1) }}>‹</Button>
+            <Button variant="secundari" aria-label={ca.alumne.mesAnterior} onClick={() => { setDies(null); setOff(off - 1) }}><Glif nom="esquerra" glif="‹" /></Button>
             <h2 className="font-bold first-letter:uppercase">{titolMes}</h2>
-            <Button variant="secundari" aria-label={ca.alumne.mesSeguent} disabled={off >= 0} onClick={() => { setDies(null); setOff(off + 1) }}>›</Button>
+            <Button variant="secundari" aria-label={ca.alumne.mesSeguent} disabled={off >= 0} onClick={() => { setDies(null); setOff(off + 1) }}><Glif nom="dreta" glif="›" /></Button>
           </div>
           <div><Button onClick={obreNova}>{t.afegeixMarca}</Button></div>
           {errDies ? <ErrorState titol={errDies} onReintenta={() => void carregaDies()} /> : null}

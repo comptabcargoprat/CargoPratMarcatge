@@ -4,7 +4,7 @@ export type Pestanya = { id: string; etiqueta: string }
 export function Tabs({ pestanyes, actiu, onCanvi }: { pestanyes: Pestanya[]; actiu: string; onCanvi: (id: string) => void }) {
   const mou = (i: number) => onCanvi(pestanyes[(i + pestanyes.length) % pestanyes.length].id)
   return (
-    <div role="tablist" className="inline-flex rounded-xl border border-vora bg-elevat p-1">
+    <div data-ui="tabs" role="tablist" className="inline-flex rounded-xl border border-vora bg-elevat p-1">
       {pestanyes.map((p, i) => {
         const on = p.id === actiu
         return (

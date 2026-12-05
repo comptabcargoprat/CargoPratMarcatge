@@ -1,7 +1,8 @@
 import { useEffect } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { ca } from '../i18n/ca'
-import { Logo, Select, Tema, ToastProvider } from '../ui'
+import { Icona, Logo, Select, Tema, ToastProvider, type NomIcona } from '../ui'
+import { useTemaNou } from '../tema' // TEMA-NOU
 import { useAuth } from './Auth'
 import { useEstat } from './estat'
 import { CursosProvider, useCursos } from './Cursos'
@@ -18,19 +19,19 @@ import Informes from './Informes'
 import Formadors from './Formadors'
 import Auditoria from './Auditoria'
 
-type Item = { ruta: string; clau: string; admin?: boolean }
+type Item = { ruta: string; clau: string; icona: NomIcona; admin?: boolean }
 const ITEMS: Item[] = [
-  { ruta: 'avui', clau: 'avui' },
-  { ruta: 'alumnes', clau: 'alumnes' },
-  { ruta: 'sense-sortida', clau: 'senseSortida' },
-  { ruta: 'avisos', clau: 'avisos' },
-  { ruta: 'informes', clau: 'informes' },
-  { ruta: 'calendari', clau: 'calendari' },
-  { ruta: 'cursos', clau: 'cursos', admin: true },
-  { ruta: 'formadors', clau: 'formadors', admin: true },
-  { ruta: 'configuracio', clau: 'configuracio' },
-  { ruta: 'auditoria', clau: 'auditoria', admin: true },
-  { ruta: 'compte', clau: 'compte' },
+  { ruta: 'avui', clau: 'avui', icona: 'avui' },
+  { ruta: 'alumnes', clau: 'alumnes', icona: 'alumnes' },
+  { ruta: 'sense-sortida', clau: 'senseSortida', icona: 'sortida' },
+  { ruta: 'avisos', clau: 'avisos', icona: 'avisos' },
+  { ruta: 'informes', clau: 'informes', icona: 'informes' },
+  { ruta: 'calendari', clau: 'calendari', icona: 'calendari' },
+  { ruta: 'cursos', clau: 'cursos', icona: 'cursos', admin: true },
+  { ruta: 'formadors', clau: 'formadors', icona: 'formadors', admin: true },
+  { ruta: 'configuracio', clau: 'configuracio', icona: 'configuracio' },
+  { ruta: 'auditoria', clau: 'auditoria', icona: 'auditoria', admin: true },
+  { ruta: 'compte', clau: 'compte', icona: 'compte' },
 ]
 
 function SelectorCurs() {
@@ -54,6 +55,7 @@ const classeNavMobil = ({ isActive }: { isActive: boolean }) =>
   `flex min-h-12 shrink-0 items-center px-4 text-[14px] font-semibold ${isActive ? 'border-t-4 border-primari text-primari' : 'border-t-4 border-transparent text-text2'}`
 
 export default function Consola() {
+  const nou = useTemaNou() // TEMA-NOU
   const { esAdmin } = useAuth()
   const items = ITEMS.filter((i) => !i.admin || esAdmin)
   // A «Alumnes» el curs es tria a la pròpia pantalla (filtre i assignació), no a la capçalera
@@ -72,21 +74,22 @@ export default function Consola() {
       <Tema mode="clar">
         <ToastProvider>
           <div className="flex min-h-dvh">
-            <nav aria-label={ca.formador.barraLateral} className="no-imprimir hidden w-56 shrink-0 flex-col gap-1 border-r border-vora bg-targeta p-3 md:flex">
+            <nav data-ui="nav" aria-label={ca.formador.barraLateral} className="no-imprimir hidden w-56 shrink-0 flex-col gap-1 border-r border-vora bg-targeta p-3 md:flex">
               <div className="mb-3 px-1"><Logo mida="menu" /></div>
               {items.map((i) => (
-                <Link key={i.ruta} to={desti(i.ruta)} aria-current={seccio === i.ruta ? 'page' : undefined} className={classeNav({ isActive: seccio === i.ruta })}>
+                <Link key={i.ruta} data-ui="nav-link" to={desti(i.ruta)} aria-current={seccio === i.ruta ? 'page' : undefined} className={classeNav({ isActive: seccio === i.ruta })}>
+                  {nou ? <Icona nom={i.icona} className="h-[18px] w-[18px] shrink-0" /> : null}{/* TEMA-NOU */}
                   {ca.formador.nav[i.clau]}
                 </Link>
               ))}
             </nav>
             <div className="flex min-w-0 flex-1 flex-col">
-              <header className="no-imprimir flex items-center justify-between gap-3 border-b border-vora bg-targeta px-4 py-2">
+              <header data-ui="topbar" className="no-imprimir flex items-center justify-between gap-3 border-b border-vora bg-targeta px-4 py-2">
                 <span className="md:hidden"><Logo mida="menu" /></span>
                 {enAlumnes ? <span /> : <span className="hidden text-[13px] font-semibold text-text2 md:block">{ca.formador.cursTriat}</span>}
                 {enAlumnes ? null : <SelectorCurs />}
               </header>
-              <main className="mx-auto w-full max-w-6xl flex-1 p-4 pb-24 sm:p-6 md:pb-6">
+              <main key={seccio} data-ui="main" className="mx-auto w-full max-w-6xl flex-1 p-4 pb-24 sm:p-6 md:pb-6">
                 <Routes>
                   <Route index element={<Navigate to="avui" replace />} />
                   <Route path="configuracio" element={<Configuracio />} />
@@ -106,9 +109,10 @@ export default function Consola() {
               </main>
             </div>
           </div>
-          <nav aria-label={ca.formador.barraLateral} className="no-imprimir fixed inset-x-0 bottom-0 z-40 flex overflow-x-auto border-t border-vora bg-targeta md:hidden">
+          <nav data-ui="nav-mobil" aria-label={ca.formador.barraLateral} className="no-imprimir fixed inset-x-0 bottom-0 z-40 flex overflow-x-auto border-t border-vora bg-targeta md:hidden">
             {items.map((i) => (
-              <Link key={i.ruta} to={desti(i.ruta)} aria-current={seccio === i.ruta ? 'page' : undefined} className={classeNavMobil({ isActive: seccio === i.ruta })}>
+              <Link key={i.ruta} data-ui="nav-link" to={desti(i.ruta)} aria-current={seccio === i.ruta ? 'page' : undefined} className={classeNavMobil({ isActive: seccio === i.ruta })}>
+                {nou ? <Icona nom={i.icona} className="h-5 w-5" /> : null}{/* TEMA-NOU */}
                 {ca.formador.nav[i.clau]}
               </Link>
             ))}

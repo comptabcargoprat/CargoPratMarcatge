@@ -45,6 +45,7 @@ export function Modal({ obert, titol, onTanca, children }: { obert: boolean; tit
       onClose={onTanca}
       style={{ transform: `translate(${pos.x}px, ${pos.y}px)` }}
       aria-labelledby="modal-titol"
+      data-ui="modal"
       className="m-auto w-[min(32rem,calc(100%-2rem))] rounded-2xl border border-vora bg-targeta p-0 text-text backdrop:bg-black/60"
     >
       <div

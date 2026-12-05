@@ -29,6 +29,7 @@ export function Button({ variant = 'primari', mida = 'normal', carregant, disabl
       type="button"
       disabled={disabled || carregant}
       aria-busy={carregant || undefined}
+      data-ui="button" data-variant={variant} data-mida={mida}
       className={`inline-flex items-center justify-center gap-2 rounded-xl font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${VARIANTS[variant]} ${MIDES[mida]} ${className}`}
       {...rest}
     >

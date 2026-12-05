@@ -16,7 +16,7 @@ const MIDES_LOGO = { normal: 'h-8', menu: 'h-10', login: 'h-16' } as const
 export function Logo({ sobreFosc = false, mida = 'normal' }: { sobreFosc?: boolean; mida?: keyof typeof MIDES_LOGO }) {
   const base = import.meta.env.BASE_URL
   return (
-    <span className={`inline-flex items-center rounded-xl px-3 py-1.5 ${sobreFosc ? 'bg-white' : ''}`}>
+    <span data-ui="logo" className={`inline-flex items-center rounded-xl px-3 py-1.5 ${sobreFosc ? 'bg-white' : ''}`}>
       <img
         src={`${base}logo.png`}
         alt={ca.comu.logoAlt}

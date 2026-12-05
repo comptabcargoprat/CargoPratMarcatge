@@ -5,7 +5,8 @@ import { rpcFormador } from '../lib/api'
 import { avuiIso, sumaDies } from '../lib/dates'
 import { data as formataData } from '../lib/format'
 import { supabase } from '../lib/supabase'
-import { Badge, Button, Card, CampData, DataTable, Empty, ErrorState, Qr, Spinner, Stat } from '../ui'
+import { Badge, Button, Card, CampData, DataTable, Empty, ErrorState, Glif, Qr, Segments, Spinner, Stat } from '../ui'
+import { useTemaNou } from '../tema' // TEMA-NOU
 import { missatge } from './calTipus'
 import { useCursos } from './Cursos'
 
@@ -23,6 +24,7 @@ const REFRESC_MS = 30_000
 const enllacPorta = (tk: string) => `${window.location.origin}${import.meta.env.BASE_URL}#/q/${tk}`
 
 export default function Avui() {
+  const nou = useTemaNou() // TEMA-NOU
   const { curs, carregat } = useCursos()
   const cursId = curs?.id ?? ''
   const [files, setFiles] = useState<Fila[] | null>(null)
@@ -118,9 +120,9 @@ export default function Avui() {
       </div>
 
       <Card className="flex flex-wrap items-end gap-3">
-        <Button variant="secundari" aria-label={t.diaAnterior} onClick={() => vaA(sumaDies(dia, -1))}>‹</Button>
+        <Button variant="secundari" aria-label={t.diaAnterior} onClick={() => vaA(sumaDies(dia, -1))}><Glif nom="esquerra" glif="‹" /></Button>
         <div className="min-w-0 flex-1 sm:flex-none"><CampData etiqueta={t.dia} valor={dia} onCanvi={vaA} anyMax={new Date().getFullYear()} /></div>
-        <Button variant="secundari" aria-label={t.diaSeguent} disabled={esAvui} onClick={() => vaA(sumaDies(dia, 1))}>›</Button>
+        <Button variant="secundari" aria-label={t.diaSeguent} disabled={esAvui} onClick={() => vaA(sumaDies(dia, 1))}><Glif nom="dreta" glif="›" /></Button>
         {!esAvui ? <Button variant="fantasma" onClick={() => vaA(avuiIso())}>{t.tornaAvui}</Button> : null}
         <p className="basis-full text-[15px] font-semibold first-letter:uppercase">{formataData(dia)}{esAvui ? ` · ${t.avuiEtiqueta}` : ''}</p>
       </Card>
@@ -138,9 +140,16 @@ export default function Avui() {
       ) : null}
 
       <Card className="grid grid-cols-3 gap-4">
-        <Stat etiqueta={esAvui ? t.dins : t.senseSortidaDia} valor={dins} />
+        <Stat etiqueta={esAvui ? t.dins : t.senseSortidaDia} valor={dins} destacat />
         <Stat etiqueta={t.sortits} valor={sortits} />
         <Stat etiqueta={t.senseMarca} valor={senseMarca} />
+        {nou ? (
+          <Segments className="col-span-3" segments={[
+            { valor: dins, etiqueta: t.dins, to: 'marca' },
+            { valor: sortits, etiqueta: t.sortits, to: 'gris' },
+            { valor: senseMarca, etiqueta: t.senseMarca, to: 'buit' },
+          ]} />
+        ) : null} {/* TEMA-NOU */}
       </Card>
 
       {llista.length === 0 ? (

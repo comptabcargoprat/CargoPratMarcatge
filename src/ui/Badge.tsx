@@ -16,7 +16,7 @@ const TONS: Record<To, { classes: string; icona: NomIcona }> = {
 export function Badge({ to = 'ne', children }: { to?: To; children: ReactNode }) {
   const t = TONS[to]
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[13px] font-semibold ${t.classes}`}>
+    <span data-ui="badge" data-to={to} className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[13px] font-semibold ${t.classes}`}>
       <Icona nom={t.icona} />
       {children}
     </span>

@@ -4,6 +4,7 @@ import Mobil from './alumne/Mobil'
 import Pc from './alumne/Pc'
 import Formador from './formador/Index'
 import Kit from './Kit'
+import { AlternaTema } from './ui' // TEMA-NOU
 
 // HashRouter: GitHub Pages no té reescriptura de rutes.
 export default function App() {
@@ -17,6 +18,7 @@ export default function App() {
         <Route path="/kit" element={<Kit />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      <AlternaTema /> {/* TEMA-NOU */}
     </HashRouter>
   )
 }

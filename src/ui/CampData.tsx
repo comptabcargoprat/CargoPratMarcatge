@@ -1,7 +1,7 @@
 import { ca } from '../i18n/ca'
 import { useEffect, useId, useState } from 'react'
 import { avuiIso, dataLlarga, DIES_CURTS, diesDelMes, dowIso, iso, MESOS, nomMes, parteData } from '../lib/dates'
-import { Icona } from './Icona'
+import { Glif, Icona } from './Icona'
 import { Select } from './Select'
 
 const p2 = (n: number) => String(n).padStart(2, '0')
@@ -105,9 +105,9 @@ function Calendari({ valor, anyMin, anyMax, onTria }: { valor: string; anyMin: n
   return (
     <div className="mt-2 rounded-xl border border-vora bg-targeta p-2">
       <div className="mb-1 flex items-center justify-between gap-2">
-        <button type="button" aria-label={ca.calendari.mesAnterior} onClick={() => mou(-1)} className="min-h-11 min-w-11 rounded-xl border border-vora text-lg font-bold">‹</button>
+        <button type="button" aria-label={ca.calendari.mesAnterior} onClick={() => mou(-1)} className="min-h-11 min-w-11 rounded-xl border border-vora text-lg font-bold"><Glif nom="esquerra" glif="‹" /></button>
         <span className="text-[15px] font-bold" aria-live="polite">{nomMes(a, m)}</span>
-        <button type="button" aria-label={ca.calendari.mesSeguent} onClick={() => mou(1)} className="min-h-11 min-w-11 rounded-xl border border-vora text-lg font-bold">›</button>
+        <button type="button" aria-label={ca.calendari.mesSeguent} onClick={() => mou(1)} className="min-h-11 min-w-11 rounded-xl border border-vora text-lg font-bold"><Glif nom="dreta" glif="›" /></button>
       </div>
       <div className="grid grid-cols-7 gap-1 text-center text-[13px] font-semibold text-text2">
         {DIES_CURTS.map((x) => <div key={x}>{x}</div>)}

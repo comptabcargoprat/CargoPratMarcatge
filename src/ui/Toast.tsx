@@ -18,7 +18,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div aria-live="polite" className="no-imprimir pointer-events-none fixed inset-x-0 bottom-4 z-50 flex flex-col items-center gap-2 px-4">
         {llista.map((a) => (
-          <div key={a.id} className="pointer-events-auto rounded-2xl border border-vora bg-targeta p-2 shadow-lg">
+          <div key={a.id} data-ui="toast" className="pointer-events-auto rounded-2xl border border-vora bg-targeta p-2 shadow-lg">
             <Badge to={a.to}>{a.text}</Badge>
           </div>
         ))}
