@@ -6,6 +6,8 @@ import { avuiIso, dataCurta } from '../lib/dates'
 import { durada, saldo } from '../lib/format'
 import { imprimeixZona } from '../lib/imprimeix'
 import { Badge, Button, CampData, DataTable, Empty, ErrorState, Select, Spinner, useToast } from '../ui'
+import { useGuia } from '../tema' // TEMA-NOU
+import { InformesGuia } from './GraficsGuia' // TEMA-NOU
 import { missatge } from './calTipus'
 import { useCursos } from './Cursos'
 import { useEstat } from './estat'
@@ -31,6 +33,7 @@ const csvCel = (v: string | number) => {
 /** F6 · Informe per curs i període: taula per alumne, exportació CSV i impressió amb capçalera. */
 export default function Informes() {
   const { curs, cursId, carregat } = useCursos()
+  const guia = useGuia() // TEMA-NOU
   const avisa = useToast()
   const [preset, setPreset] = useEstat<Preset>('informes.preset', 'curs')
   const [des, setDes] = useEstat<string>('informes.des', '')
@@ -124,6 +127,7 @@ export default function Informes() {
           {files && visibles.length === 0 ? <Empty titol={t.cap} text={t.capText} /> : null}
           {files && visibles.length > 0 ? (
             <>
+              {guia ? <InformesGuia files={visibles} /> : null}{/* TEMA-NOU */}
               <DataTable
                 files={visibles}
                 id={(f) => f.alumne_id}

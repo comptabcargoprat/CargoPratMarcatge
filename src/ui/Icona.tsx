@@ -6,6 +6,7 @@ export type NomIcona =
   | 'ok' | 'rellotge' | 'alerta' | 'espera' | 'info' | 'punt' | 'tanca' | 'calendari'
   | 'avui' | 'alumnes' | 'sortida' | 'avisos' | 'informes' | 'cursos' | 'formadors' | 'configuracio' | 'auditoria' | 'compte' // TEMA-NOU
   | 'esquerra' | 'dreta' | 'enrere' // TEMA-NOU
+  | 'entra' | 'assistit' | 'absent' | 'cerca' | 'baixa' | 'amunt' | 'menu' | 'mes' | 'sol' | 'lluna' | 'plega' | 'desplega' | 'filtre' // TEMA-NOU
 
 const TRACES: Partial<Record<NomIcona, string>> = {
   ok: 'M5 13l4 4L19 7',
@@ -24,6 +25,8 @@ const NOU: Partial<Record<NomIcona, string>> = {
   avui: 'layout-dashboard', alumnes: 'users', sortida: 'log-out', avisos: 'bell', informes: 'chart-column', cursos: 'graduation-cap',
   formadors: 'user-cog', configuracio: 'settings', auditoria: 'shield-check', compte: 'circle-user',
   esquerra: 'chevron-left', dreta: 'chevron-right', enrere: 'arrow-left',
+  entra: 'log-in', assistit: 'user-check', absent: 'user-x', cerca: 'search', baixa: 'chevron-down', amunt: 'chevron-up', menu: 'menu', mes: 'ellipsis',
+  sol: 'sun', lluna: 'moon', plega: 'panel-left-close', desplega: 'panel-left-open', filtre: 'funnel',
 }
 
 export function Icona({ nom, className = 'h-4 w-4' }: { nom: NomIcona; className?: string }) {

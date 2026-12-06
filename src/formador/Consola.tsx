@@ -1,8 +1,9 @@
 import { useEffect } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { ca } from '../i18n/ca'
-import { Icona, Logo, Select, Tema, ToastProvider, type NomIcona } from '../ui'
-import { useTemaNou } from '../tema' // TEMA-NOU
+import { Icona, Logo, Select, Tema, ToastProvider } from '../ui'
+import { useGuia, useTemaNou } from '../tema' // TEMA-NOU
+import { ShellGuia, type ItemNav } from './ShellGuia' // TEMA-NOU
 import { useAuth } from './Auth'
 import { useEstat } from './estat'
 import { CursosProvider, useCursos } from './Cursos'
@@ -19,19 +20,19 @@ import Informes from './Informes'
 import Formadors from './Formadors'
 import Auditoria from './Auditoria'
 
-type Item = { ruta: string; clau: string; icona: NomIcona; admin?: boolean }
+type Item = ItemNav
 const ITEMS: Item[] = [
-  { ruta: 'avui', clau: 'avui', icona: 'avui' },
-  { ruta: 'alumnes', clau: 'alumnes', icona: 'alumnes' },
-  { ruta: 'sense-sortida', clau: 'senseSortida', icona: 'sortida' },
-  { ruta: 'avisos', clau: 'avisos', icona: 'avisos' },
-  { ruta: 'informes', clau: 'informes', icona: 'informes' },
-  { ruta: 'calendari', clau: 'calendari', icona: 'calendari' },
-  { ruta: 'cursos', clau: 'cursos', icona: 'cursos', admin: true },
-  { ruta: 'formadors', clau: 'formadors', icona: 'formadors', admin: true },
-  { ruta: 'configuracio', clau: 'configuracio', icona: 'configuracio' },
-  { ruta: 'auditoria', clau: 'auditoria', icona: 'auditoria', admin: true },
-  { ruta: 'compte', clau: 'compte', icona: 'compte' },
+  { ruta: 'avui', clau: 'avui', icona: 'avui', grup: 'operativa' },
+  { ruta: 'alumnes', clau: 'alumnes', icona: 'alumnes', grup: 'operativa' },
+  { ruta: 'sense-sortida', clau: 'senseSortida', icona: 'sortida', grup: 'operativa' },
+  { ruta: 'avisos', clau: 'avisos', icona: 'avisos', grup: 'operativa' },
+  { ruta: 'informes', clau: 'informes', icona: 'informes', grup: 'gestio' },
+  { ruta: 'calendari', clau: 'calendari', icona: 'calendari', grup: 'gestio' },
+  { ruta: 'cursos', clau: 'cursos', icona: 'cursos', grup: 'gestio', admin: true },
+  { ruta: 'formadors', clau: 'formadors', icona: 'formadors', grup: 'gestio', admin: true },
+  { ruta: 'configuracio', clau: 'configuracio', icona: 'configuracio', grup: 'sistema' },
+  { ruta: 'auditoria', clau: 'auditoria', icona: 'auditoria', grup: 'sistema', admin: true },
+  { ruta: 'compte', clau: 'compte', icona: 'compte', grup: 'sistema' },
 ]
 
 function SelectorCurs() {
@@ -56,6 +57,7 @@ const classeNavMobil = ({ isActive }: { isActive: boolean }) =>
 
 export default function Consola() {
   const nou = useTemaNou() // TEMA-NOU
+  const guia = useGuia() // TEMA-NOU
   const { esAdmin } = useAuth()
   const items = ITEMS.filter((i) => !i.admin || esAdmin)
   // A «Alumnes» el curs es tria a la pròpia pantalla (filtre i assignació), no a la capçalera
@@ -69,6 +71,36 @@ export default function Consola() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname])
   const desti = (ruta: string) => (seccio === ruta ? `/formador/${ruta}` : rutes[ruta] ?? `/formador/${ruta}`)
+  const pantallaRutes = (
+      <Routes>
+        <Route index element={<Navigate to="avui" replace />} />
+        <Route path="configuracio" element={<Configuracio />} />
+        <Route path="compte" element={<Compte />} />
+        <Route path="cursos" element={<GestioCursos />} />
+        <Route path="calendari" element={<Calendari />} />
+        <Route path="alumnes" element={<Alumnes />} />
+        <Route path="alumnes/:id" element={<FitxaAlumne />} />
+        <Route path="avui" element={<Avui />} />
+        <Route path="sense-sortida" element={<SenseSortida />} />
+        <Route path="avisos" element={<Avisos />} />
+        <Route path="informes" element={<Informes />} />
+        <Route path="formadors" element={esAdmin ? <Formadors /> : <Navigate to="/formador/avui" replace />} />
+        <Route path="auditoria" element={esAdmin ? <Auditoria /> : <Navigate to="/formador/avui" replace />} />
+        <Route path="*" element={<Navigate to="avui" replace />} />
+      </Routes>
+  )
+  // TEMA-NOU · estètica «guia»: estructura pròpia (barra lateral, capçalera, calaix i barra inferior)
+  if (guia) {
+    return (
+      <CursosProvider>
+        <Tema mode="clar">
+          <ToastProvider>
+            <ShellGuia items={items} desti={desti} seccio={seccio} enAlumnes={enAlumnes}>{pantallaRutes}</ShellGuia>
+          </ToastProvider>
+        </Tema>
+      </CursosProvider>
+    )
+  }
   return (
     <CursosProvider>
       <Tema mode="clar">
@@ -90,22 +122,7 @@ export default function Consola() {
                 {enAlumnes ? null : <SelectorCurs />}
               </header>
               <main key={seccio} data-ui="main" className="mx-auto w-full max-w-6xl flex-1 p-4 pb-24 sm:p-6 md:pb-6">
-                <Routes>
-                  <Route index element={<Navigate to="avui" replace />} />
-                  <Route path="configuracio" element={<Configuracio />} />
-                  <Route path="compte" element={<Compte />} />
-                  <Route path="cursos" element={<GestioCursos />} />
-                  <Route path="calendari" element={<Calendari />} />
-                  <Route path="alumnes" element={<Alumnes />} />
-                  <Route path="alumnes/:id" element={<FitxaAlumne />} />
-                  <Route path="avui" element={<Avui />} />
-                  <Route path="sense-sortida" element={<SenseSortida />} />
-                  <Route path="avisos" element={<Avisos />} />
-                  <Route path="informes" element={<Informes />} />
-                  <Route path="formadors" element={esAdmin ? <Formadors /> : <Navigate to="/formador/avui" replace />} />
-                  <Route path="auditoria" element={esAdmin ? <Auditoria /> : <Navigate to="/formador/avui" replace />} />
-                  <Route path="*" element={<Navigate to="avui" replace />} />
-                </Routes>
+                {pantallaRutes}
               </main>
             </div>
           </div>

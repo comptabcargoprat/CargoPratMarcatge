@@ -4,7 +4,7 @@ import { botoVisible, posaEstetica, useEstetica } from '../tema'
 export function AlternaTema() {
   const e = useEstetica()
   if (!botoVisible) return null
-  const opcio = (v: 'actual' | 'nou' | 'vidre', text: string) => (
+  const opcio = (v: 'actual' | 'nou' | 'vidre' | 'guia', text: string) => (
     <button
       type="button"
       role="radio"
@@ -22,15 +22,16 @@ export function AlternaTema() {
     <div
       role="radiogroup"
       aria-label="Estètica"
-      className="no-imprimir bottom-[4.75rem] md:bottom-3"
+      className="no-imprimir bottom-[5rem] md:bottom-3"
       style={{
-        position: 'fixed', left: 12, zIndex: 70, display: 'flex', gap: 2, padding: 3, borderRadius: 9999,
+        position: 'fixed', right: 12, zIndex: 70, display: 'flex', gap: 2, padding: 3, borderRadius: 9999,
         background: '#121417', boxShadow: '0 4px 16px rgba(0,0,0,.28)',
       }}
     >
       {opcio('actual', 'Actual')}
       {opcio('nou', 'Nova')}
       {opcio('vidre', 'Vidre')}
+      {opcio('guia', 'Guia')}
     </div>
   )
 }

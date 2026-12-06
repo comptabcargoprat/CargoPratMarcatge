@@ -6,7 +6,8 @@ import { avuiIso, sumaDies } from '../lib/dates'
 import { data as formataData } from '../lib/format'
 import { supabase } from '../lib/supabase'
 import { Badge, Button, Card, CampData, DataTable, Empty, ErrorState, Glif, Qr, Segments, Spinner, Stat } from '../ui'
-import { useTemaNou } from '../tema' // TEMA-NOU
+import { useGuia, useTemaNou } from '../tema' // TEMA-NOU
+import { AvuiGuia } from './AvuiGuia' // TEMA-NOU
 import { missatge } from './calTipus'
 import { useCursos } from './Cursos'
 
@@ -25,6 +26,7 @@ const enllacPorta = (tk: string) => `${window.location.origin}${import.meta.env.
 
 export default function Avui() {
   const nou = useTemaNou() // TEMA-NOU
+  const guia = useGuia() // TEMA-NOU
   const { curs, carregat } = useCursos()
   const cursId = curs?.id ?? ''
   const [files, setFiles] = useState<Fila[] | null>(null)
@@ -139,6 +141,7 @@ export default function Avui() {
         <Card className="border-av-vora bg-av-bg text-av-fg"><p className="font-semibold">{t.diaNoLectiu(diaInfo.motiu)}</p></Card>
       ) : null}
 
+      {guia ? <AvuiGuia llista={llista} curs={curs} dia={dia} esAvui={esAvui} /> : (
       <Card className="grid grid-cols-3 gap-4">
         <Stat etiqueta={esAvui ? t.dins : t.senseSortidaDia} valor={dins} destacat />
         <Stat etiqueta={t.sortits} valor={sortits} />
@@ -151,6 +154,7 @@ export default function Avui() {
           ]} />
         ) : null} {/* TEMA-NOU */}
       </Card>
+      )} {/* TEMA-NOU */}
 
       {llista.length === 0 ? (
         <Empty titol={t.buit} text={t.buitText} />

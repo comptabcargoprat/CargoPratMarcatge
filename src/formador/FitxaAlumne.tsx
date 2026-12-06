@@ -9,6 +9,8 @@ import { Badge, Button, Card, CampData, DataTable, Empty, ErrorState, Field, Gli
 import type { To } from '../ui/Badge'
 import { useAuth } from './Auth'
 import { COLS_EXCEPCIO, COLS_FESTIU, COLS_PERIODE, missatge, type Excepcio, type Festiu, type Periode } from './calTipus'
+import { useGuia } from '../tema' // TEMA-NOU
+import { FitxaGuia } from './GraficsGuia' // TEMA-NOU
 import { useCursos } from './Cursos'
 import { useEstat } from './estat'
 import { MotiuCamp } from './MotiuCamp'
@@ -72,6 +74,7 @@ function estatDia(d: Dia): { to: To; text: string } {
 
 /** F3 · Fitxa de l'alumne: resum, calendari amb correccions, avisos i dispositius. */
 export default function FitxaAlumne() {
+  const guia = useGuia() // TEMA-NOU
   const { id = '' } = useParams()
   const { esAdmin } = useAuth()
   const { cursos } = useCursos()
@@ -344,6 +347,7 @@ export default function FitxaAlumne() {
       )}
 
       {pestanya === 'resum' && (resum ? (
+        <>
         <Card className="grid grid-cols-2 gap-4 md:grid-cols-4">
           <Stat
             etiqueta={t.assistFetes}
@@ -373,6 +377,8 @@ export default function FitxaAlumne() {
           </div>
           {resum.dies_sense_sortida > 0 ? <div className="col-span-2 md:col-span-4"><Badge to="pe">{ca.alumne.senseSortidaAvis(resum.dies_sense_sortida)}</Badge></div> : null}
         </Card>
+        {guia ? <FitxaGuia resum={resum} /> : null}{/* TEMA-NOU */}
+        </>
       ) : <Spinner />)}
 
       {pestanya === 'calendari' && (
