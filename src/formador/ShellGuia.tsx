@@ -3,13 +3,13 @@ import { Link, useLocation } from 'react-router-dom'
 import { ca } from '../i18n/ca'
 import { Icona, Logo, type NomIcona } from '../ui'
 import { iniciais } from '../ui/Grafics'
-import { posaMode, useModeGuia } from '../tema'
+import { posaMode, useMode } from '../mode'
 import { useAuth } from './Auth'
 import { CercaGuia } from './CercaGuia'
 import { useComptadors } from './comptadors'
 import { useCursos } from './Cursos'
 
-// TEMA-NOU · Estructura de la consola segons la guia d'estil: barra lateral (expandida / en rail),
+
 // capçalera amb migues, cerca i menú d'usuari, i a mòbil calaix + barra superior + barra inferior.
 export type ItemNav = { ruta: string; clau: string; icona: NomIcona; admin?: boolean; grup: 'operativa' | 'gestio' | 'sistema' }
 
@@ -18,7 +18,7 @@ const BARRA_INFERIOR = ['avui', 'sense-sortida', 'calendari', 'informes']
 
 function CommutaMode() {
   const t = ca.formador.guia
-  const mode = useModeGuia()
+  const mode = useMode()
   return (
     <div className="cp-mode">
       <Icona nom="sol" className="h-3.5 w-3.5" />
@@ -88,8 +88,8 @@ function MenuUsuari() {
   )
 }
 
-export function ShellGuia({ items, desti, seccio, enAlumnes, children }: {
-  items: ItemNav[]; desti: (ruta: string) => string; seccio: string; enAlumnes: boolean; children: ReactNode
+export function ShellGuia({ items, desti, seccio, children }: {
+  items: ItemNav[]; desti: (ruta: string) => string; seccio: string; children: ReactNode
 }) {
   const t = ca.formador
   const { pathname } = useLocation()
@@ -131,7 +131,7 @@ export function ShellGuia({ items, desti, seccio, enAlumnes, children }: {
       <aside className="cp-sidebar no-imprimir" data-obert={calaix || undefined} aria-label={t.barraLateral}>
         <div className="cp-brand">
           <Link to={desti('avui')} className="cp-logo" aria-label={ca.comu.centre}><Logo mida="menu" /></Link>
-          <span className="cp-iso" aria-hidden="true">CP</span>
+          <span className="cp-iso" aria-hidden="true"><img src={`${import.meta.env.BASE_URL}logo-ocell.png`} alt="" /></span>
           <button type="button" className="cp-colapsa" aria-label={rail ? t.guia.desplega : t.guia.plega} onClick={canviaRail}>
             <Icona nom={rail ? 'desplega' : 'plega'} className="h-[18px] w-[18px]" />
           </button>
@@ -158,13 +158,13 @@ export function ShellGuia({ items, desti, seccio, enAlumnes, children }: {
       <div className="cp-principal">
         <header className="cp-capcalera no-imprimir">
           <button type="button" className="cp-hamb" aria-label={t.guia.obreMenu} aria-expanded={calaix} onClick={() => setCalaix(true)}><Icona nom="menu" className="h-5 w-5" /></button>
-          <span className="cp-emblema" aria-hidden="true">CP</span>
+          <span className="cp-emblema" aria-hidden="true"><img src={`${import.meta.env.BASE_URL}logo-ocell.png`} alt="" /></span>
           <nav className="cp-migues" aria-label="Ruta">
             <span>{t.guia.arrel}</span><Icona nom="dreta" className="h-3.5 w-3.5" /><strong aria-current="page">{titol}</strong>
           </nav>
           <CercaGuia pantalles={pantalles} desti={desti} />
           <div className="cp-accions">
-            {enAlumnes ? null : <SelectorCursGuia />}
+            <SelectorCursGuia />
             <Link to="/formador/avisos" className="cp-icona-boto" aria-label={comptadors.avisos ? t.guia.campanaNous(comptadors.avisos) : t.guia.campana}>
               <Icona nom="avisos" className="h-[18px] w-[18px]" />
               {comptadors.avisos ? <span className="cp-punt-alerta" /> : null}

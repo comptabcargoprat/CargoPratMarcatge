@@ -2,10 +2,11 @@ import { useState } from 'react'
 import { ca } from '../i18n/ca'
 import { rpcFormador } from '../lib/api'
 import { dataCurta, DIES_CURTS, hhmm, parteData } from '../lib/dates'
-import { Badge, Button, CampData, CampHora, DataTable, Empty, Field, Modal, SelectorColor, useToast } from '../ui'
+import { Button, CampData, CampHora, DataTable, Empty, Field, Modal, SelectorColor, useToast } from '../ui'
 import { Confirma } from './Confirma'
 import { missatge, type Color, type Periode } from './calTipus'
 import type { Curs } from './Cursos'
+import { EtiquetaColor } from '../ui/EtiquetaColor'
 
 const minuts = (t: string) => {
   const [h, m] = t.split(':').map(Number)
@@ -95,10 +96,10 @@ export function CalPeriodes({ curs, periodes, onCanvi }: { curs: Curs; periodes:
           files={periodes}
           id={(p) => p.id}
           columnes={[
-            { clau: 'nom', titol: t.perColNom, cel: (p) => (p.color ? <Badge to={p.color}>{p.nom}</Badge> : <span className="font-semibold">{p.nom}</span>) },
-            { clau: 'dates', titol: t.perColDates, cel: (p) => `${dataCurta(p.data_inici)} – ${dataCurta(p.data_fi)}` },
-            { clau: 'dies', titol: t.perColDies, cel: (p) => <span className="hora">{diesText(p)}</span> },
-            { clau: 'horari', titol: t.perColHorari, cel: (p) => (p.hora_inici ? <span className="hora">{hhmm(p.hora_inici)}–{hhmm(p.hora_fi)}</span> : t.perHorariBase) },
+            { clau: 'nom', titol: t.perColNom, valor: (p) => p.nom, cel: (p) => (p.color ? <EtiquetaColor color={p.color}>{p.nom}</EtiquetaColor> : <span className="font-semibold">{p.nom}</span>) },
+            { clau: 'dates', titol: t.perColDates, valor: (p) => `${dataCurta(p.data_inici)} – ${dataCurta(p.data_fi)}`, ordre: (p) => p.data_inici, cel: (p) => `${dataCurta(p.data_inici)} – ${dataCurta(p.data_fi)}` },
+            { clau: 'dies', titol: t.perColDies, valor: (p) => diesText(p), cel: (p) => <span className="hora">{diesText(p)}</span> },
+            { clau: 'horari', titol: t.perColHorari, valor: (p) => (p.hora_inici ? `${hhmm(p.hora_inici)}–${hhmm(p.hora_fi)}` : t.perHorariBase), cel: (p) => (p.hora_inici ? <span className="hora">{hhmm(p.hora_inici)}–{hhmm(p.hora_fi)}</span> : t.perHorariBase) },
             {
               clau: 'accions', titol: '', dreta: true,
               cel: (p) => (
@@ -146,7 +147,7 @@ export function CalPeriodes({ curs, periodes, onCanvi }: { curs: Curs; periodes:
                 <CampHora etiqueta={t.perHoraFi} valor={form.hFi} error={errors.hora} onCanvi={(v) => setForm({ ...form, hFi: v })} />
               </div>
             ) : null}
-            <SelectorColor valor={form.color} onCanvi={(c) => setForm({ ...form, color: c })} />
+            <SelectorColor categoria="lectiu" valor={form.color} onCanvi={(c) => setForm({ ...form, color: c })} />
             <label className="flex min-h-11 items-start gap-3">
               <input type="checkbox" className="mt-1 h-5 w-5 accent-primari" checked={form.mostra} onChange={(e) => setForm({ ...form, mostra: e.target.checked })} />
               <span className="block text-[15px] font-semibold">{t.mostraNomPeriode}</span>

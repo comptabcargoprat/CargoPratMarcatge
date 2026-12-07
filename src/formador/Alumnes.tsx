@@ -12,6 +12,8 @@ import { useAuth } from './Auth'
 import { Confirma } from './Confirma'
 import { useCursos, type Curs } from './Cursos'
 import { useEstat } from './estat'
+import { CAP, TOTS, useFiltreCurs } from './filtreCurs'
+import { FranjaCurs } from './FranjaCurs'
 
 type Alumne = { id: string; curs_id: string | null; num: number; nom: string; estat: 'actiu' | 'baixa'; sense_acces: boolean; data_inici: string | null; data_baixa: string | null }
 type Resum = { pct_assistencia: number; saldo_minuts: number; dies_lectius: number; dies_assistits: number }
@@ -22,9 +24,6 @@ type Duplicat = { nom: string; repetit_llista: boolean; existents: { id: string;
 type FormEd = { id: string; nom: string; nomOriginal: string; curs: string; cursOriginal: string; ini: string; estat: 'actiu' | 'baixa'; baixa: string; senseAcces: boolean }
 
 const COLS = 'id,curs_id,num,nom,estat,sense_acces,data_inici,data_baixa'
-const TOTS = '__tots'
-const CAP = '__cap'
-const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const dataHora = (iso: string) => new Intl.DateTimeFormat('ca-ES', { timeZone: 'Europe/Madrid', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso))
 
 // F2 · Alumnes: viuen independentment del curs. El selector de dalt filtra i serveix d'assignació per defecte.
@@ -35,14 +34,12 @@ export default function Alumnes() {
   const t = ca.alumnes
   const [elimina, setElimina] = useState<Alumne | null>(null)
   const [eliminant, setEliminant] = useState(false)
-  // Per defecte «Tots els cursos»; després, l'últim curs triat per aquest formador
-  const [cursDesat, setFiltreCurs] = useEstat<string>('alumnes.curs', TOTS, 'local')
-  const filtreCurs = !carregat || cursDesat === TOTS || cursDesat === CAP || cursos.some((c) => c.id === cursDesat) ? cursDesat : TOTS
+  // Per defecte segueix el curs actiu de la consola; també es pot veure «Tots els cursos» o «Sense curs»
+  const { filtre: filtreCurs, setFiltre: setFiltreCurs, nom: nomFiltre } = useFiltreCurs('alumnes', true)
   const [llista, setLlista] = useState<Alumne[] | null>(null)
   const [resums, setResums] = useState<Record<string, Resum>>({})
   const [error, setError] = useState('')
   const [filtre, setFiltre] = useEstat('alumnes.filtre', 'actius')
-  const [cerca, setCerca] = useEstat('alumnes.cerca', '')
   const [alta, setAlta] = useState<'llista' | 'un' | null>(null)
   const [resultat, setResultat] = useState<Resultat | null>(null)
   const [edit, setEdit] = useState<FormEd | null>(null)
@@ -74,13 +71,8 @@ export default function Alumnes() {
   }, [carrega])
 
   const visibles = useMemo(() => {
-    const q = norm(cerca.trim())
-    return (llista ?? []).filter(
-      (a) =>
-        (filtre === 'tots' || (filtre === 'actius' ? a.estat === 'actiu' : a.estat === 'baixa')) &&
-        (!q || norm(a.nom).includes(q) || String(a.num) === q.replace('#', '')),
-    )
-  }, [llista, filtre, cerca])
+    return (llista ?? []).filter((a) => filtre === 'tots' || (filtre === 'actius' ? a.estat === 'actiu' : a.estat === 'baixa'))
+  }, [llista, filtre])
 
   if (!carregat) return <Spinner etiqueta={ca.comu.carregant} />
   if (error) return <ErrorState titol={t.errorCarrega} detall={error} onReintenta={() => void carrega()} />
@@ -102,13 +94,14 @@ export default function Alumnes() {
         </div>
       </div>
 
+      <FranjaCurs nom={nomFiltre} camps={[{ etiqueta: ca.formador.guia.resumAlumnesTotal, valor: <span className="hora">{visibles.length}</span> }]} />
+
       <div className="flex flex-wrap items-end gap-3">
         <Select etiqueta={t.filtreCurs} value={filtreCurs} onChange={(e) => setFiltreCurs(e.target.value)} className="w-full sm:w-72">
           <option value={TOTS}>{t.totsCursos}</option>
           {cursos.map((c) => <option key={c.id} value={c.id}>{c.nom}{c.actiu ? '' : ' (inactiu)'}</option>)}
           <option value={CAP}>{t.senseCurs}</option>
         </Select>
-        <Field className="min-w-48 flex-1" etiqueta={t.cerca} type="search" value={cerca} onChange={(e) => setCerca(e.target.value)} />
         <div className="overflow-x-auto" aria-label={t.filtre}>
           <Tabs
             pestanyes={[{ id: 'actius', etiqueta: t.actius }, { id: 'baixes', etiqueta: t.baixes }, { id: 'tots', etiqueta: t.tots }]}
@@ -130,9 +123,9 @@ export default function Alumnes() {
             files={visibles}
             id={(a) => a.id}
             columnes={[
-              { clau: 'num', titol: t.colNum, cel: (a) => <span className="hora">#{a.num}</span> },
+              { clau: 'num', titol: t.colNum, valor: (a) => a.num, cel: (a) => <span className="hora">#{a.num}</span> },
               {
-                clau: 'nom', titol: t.colNom,
+                clau: 'nom', titol: t.colNom, valor: (a) => a.nom,
                 cel: (a) => (
                   <span className="inline-flex flex-wrap items-center gap-2">
                     <Link to={`/formador/alumnes/${a.id}`} className="font-semibold text-enllac underline">{a.nom}</Link>
@@ -140,9 +133,9 @@ export default function Alumnes() {
                   </span>
                 ),
               },
-              { clau: 'curs', titol: t.colCurs, cel: (a) => (a.curs_id ? nomCurs[a.curs_id] ?? '—' : <Badge to="ne">{t.senseCurs}</Badge>) },
+              { clau: 'curs', titol: t.colCurs, valor: (a) => (a.curs_id ? nomCurs[a.curs_id] ?? '' : t.senseCurs), cel: (a) => (a.curs_id ? nomCurs[a.curs_id] ?? '—' : <Badge to="ne">{t.senseCurs}</Badge>) },
               {
-                clau: 'estat', titol: t.colEstat,
+                clau: 'estat', titol: t.colEstat, valor: (a) => (a.estat === 'actiu' ? t.actiu : t.baixa),
                 cel: (a) => (
                   <span className="inline-flex flex-wrap gap-1">
                     <Badge to={a.estat === 'actiu' ? 'ok' : 'ne'}>{a.estat === 'actiu' ? t.actiu : t.baixa}</Badge>
@@ -150,8 +143,8 @@ export default function Alumnes() {
                   </span>
                 ),
               },
-              { clau: 'assist', titol: t.colAssist, cel: (a) => (resums[a.id] && resums[a.id].dies_lectius > 0 ? <span title={`${resums[a.id].dies_assistits}/${resums[a.id].dies_lectius}`}>{resums[a.id].pct_assistencia} %</span> : '—') },
-              { clau: 'saldo', titol: t.colSaldo, cel: (a) => (resums[a.id] ? <span className="hora">{saldo(resums[a.id].saldo_minuts)}</span> : '—') },
+              { clau: 'assist', titol: t.colAssist, valor: (a) => (resums[a.id] && resums[a.id].dies_lectius > 0 ? `${resums[a.id].pct_assistencia} %` : ''), ordre: (a) => (resums[a.id] && resums[a.id].dies_lectius > 0 ? resums[a.id].pct_assistencia : null), cel: (a) => (resums[a.id] && resums[a.id].dies_lectius > 0 ? <span title={`${resums[a.id].dies_assistits}/${resums[a.id].dies_lectius}`}>{resums[a.id].pct_assistencia} %</span> : '—') },
+              { clau: 'saldo', titol: t.colSaldo, valor: (a) => (resums[a.id] ? saldo(resums[a.id].saldo_minuts) : ''), ordre: (a) => (resums[a.id] ? resums[a.id].saldo_minuts : null), cel: (a) => (resums[a.id] ? <span className="hora">{saldo(resums[a.id].saldo_minuts)}</span> : '—') },
               {
                 clau: 'accions', titol: t.colAccions, dreta: true,
                 cel: (a) => (

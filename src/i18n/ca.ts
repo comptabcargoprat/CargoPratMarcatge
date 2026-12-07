@@ -1,6 +1,45 @@
 // Totes les cadenes de la interfície (cap text literal als components).
 export const ca = {
+  marcatges: {
+    titol: 'Marcatges',
+    text: 'Totes les entrades i sortides dels alumnes, de la més recent a la més antiga.',
+    filtreCurs: 'Curs',
+    des: 'Des del dia',
+    fins: 'Fins al dia',
+    mostraAnullats: 'Mostra els marcatges anul·lats',
+    datesInvertides: 'La data inicial no pot ser posterior a la final.',
+    limit: (n: number) => `Només es mostren els ${n} marcatges més recents del període. Redueix l\'interval per veure\'n més.`,
+    errorCarrega: 'No s\'han pogut carregar els marcatges',
+    cap: 'Cap marcatge en aquest període',
+    capText: 'Prova amb un altre interval de dates o un altre curs.',
+    resumMarques: 'Marcatges',
+    resumPeriode: 'Període',
+    colData: 'Data', colHora: 'Hora', colAlumne: 'Alumne', colCurs: 'Curs', colTipus: 'Tipus', colOrigen: 'Origen', colLloc: 'Lloc', colEquip: 'Equip', colNota: 'Nota',
+    entrada: 'Entrada', sortida: 'Sortida', mobil: 'Mòbil', pcAula: 'PC de l\'aula', formador: 'Formador', alCentre: 'Al centre', fora: 'Fora del centre', anulat: 'Anul·lat',
+  },
+  // Taules de dades: cerca pròpia, ordre i filtre per columna (com a Excel)
+  taula: {
+    cerca: 'Cerca a la taula…',
+    cercaValors: 'Cerca…',
+    triaTot: '(Tria-ho tot)',
+    triaResultats: '(Tria els resultats)',
+    buit: '(Buit)',
+    capValor: 'Cap valor',
+    ordenaAsc: 'Ordena de A a Z',
+    ordenaDesc: 'Ordena de Z a A',
+    ordenaFiltra: 'Ordena i filtra',
+    netejaFiltre: 'Esborra el filtre',
+    netejaTot: 'Neteja cerca, filtres i ordre',
+    fet: 'Fet',
+    files: (n: number) => (n === 1 ? '1 fila' : `${n} files`),
+    filesDe: (a: number, b: number) => `${a} de ${b} files`,
+    capResultat: 'Cap fila coincideix amb la cerca o els filtres.',
+    ordenaPer: 'Ordena per…',
+    filtres: 'Filtres',
+  },
   comu: {
+    dataFormat: 'dd/mm/aaaa',
+    dataInvalida: 'Data no vàlida',
     centre: 'Cargo Prat',
     app: 'Marcatge',
     carregant: 'Carregant…',
@@ -189,6 +228,8 @@ export const ca = {
     rolAdmin: 'Administrador',
     rolFormador: 'Formador',
     nav: {
+      qr: 'QR',
+      marcatges: 'Marcatges',
       avui: 'Avui',
       alumnes: 'Alumnes',
       senseSortida: 'Sense sortida',
@@ -201,7 +242,7 @@ export const ca = {
       auditoria: 'Auditoria',
       compte: 'El meu compte',
     } as Record<string, string>,
-    // TEMA-NOU · textos de l'estètica «guia»
+
     guia: {
       arrel: 'CargoPrat',
       grups: { operativa: 'Operativa', gestio: 'Gestió acadèmica', sistema: 'Sistema i compte' } as Record<string, string>,
@@ -212,7 +253,7 @@ export const ca = {
       mes: 'Més',
       cerca: 'Cercar alumnes o pantalles…',
       cercaEtiqueta: 'Cerca a la consola',
-      ambitCurs: 'Aquest curs',
+      ambitCurs: 'Curs actiu',
       ambitGlobal: 'Global',
       ambitCanvia: 'Canvia l\'àmbit de la cerca',
       cercaCap: 'Cap resultat',
@@ -229,6 +270,9 @@ export const ca = {
       centre: 'Curs actiu',
       // Avui
       resumCurs: 'Curs',
+      resumPendents: 'Entrades pendents',
+      resumAvisosNous: 'Avisos nous',
+      resumAlumnesTotal: 'Alumnes',
       resumAlumnes: 'Alumnes actius',
       resumHorari: 'Horari',
       resumDia: 'Dia',
@@ -595,10 +639,15 @@ export const ca = {
     // Colors i nom visible
     color: 'Color al calendari',
     colorDefecte: 'Per defecte',
-    colors: { ok: 'Verd', av: 'Ambre', er: 'Rosa', pe: 'Porpra', in: 'Cel', ne: 'Gris' } as Record<string, string>,
+    colors: {
+      menta: 'Verd menta', bosc: 'Verd bosc', turquesa: 'Turquesa', cian: 'Cian', cel: 'Blau cel', mari: 'Blau marí', indigo: 'Índigo', pissarra: 'Gris pissarra',
+      roig: 'Vermell suau', carmesi: 'Carmesí', lavanda: 'Lavanda', pruna: 'Pruna',
+      groc: 'Groc suau', ambre: 'Ambre', taronja: 'Taronja suau', teula: 'Taronja teula',
+    } as Record<string, string>,
+    categories: { lectiu: 'Lectiu', festiu: 'Festiu', excepcio: 'Excepció horària' } as Record<string, string>,
     mostraNomPeriode: 'Mostra el nom del període al calendari',
     mostraNomDia: 'Mostra el nom o el motiu d\'aquest dia al calendari',
-    llegendaColors: 'Els colors poden ser diferents per període o per dia concret.',
+    llegendaColors: 'Es mostren els colors que hi ha ara al calendari.',
     // Períodes
     nouPeriode: 'Nou període',
     editaPeriode: 'Edita el període',

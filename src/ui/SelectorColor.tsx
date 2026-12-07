@@ -1,27 +1,28 @@
-import { useId } from 'react'
+import { useId, type CSSProperties } from 'react'
 import { ca } from '../i18n/ca'
-import { Glif } from './Icona'
-import { CLASSES_TO, COLORS, type Color } from '../formador/calTipus'
+import { PALETA, type Categoria, type Color } from '../formador/paleta'
+import { Icona } from './Icona'
 
-/** Tria de color amb mostres que també porten text (l'estat mai només per color). */
-export function SelectorColor({ valor, onCanvi }: { valor: Color | null; onCanvi: (c: Color | null) => void }) {
+/** Tria de color limitada a la gamma de la categoria; cada mostra porta el nom (l'estat mai només per color). */
+export function SelectorColor({ categoria, valor, onCanvi }: { categoria: Categoria; valor: Color | null; onCanvi: (c: Color | null) => void }) {
   const nom = useId()
   const t = ca.calendari
-  const opcions: { v: Color | null; text: string; classe: string }[] = [
-    { v: null, text: t.colorDefecte, classe: 'border-vora bg-fons text-text' },
-    ...COLORS.map((c) => ({ v: c as Color | null, text: t.colors[c], classe: CLASSES_TO[c] })),
+  const opcions: { v: Color | null; text: string; hex?: string }[] = [
+    { v: null, text: t.colorDefecte },
+    ...PALETA[categoria].map((c) => ({ v: c.clau as Color | null, text: t.colors[c.clau], hex: c.hex })),
   ]
   return (
     <fieldset>
-      <legend className="mb-1 text-[15px] font-semibold">{t.color}</legend>
+      <legend className="mb-1 text-[15px] font-semibold">{t.color} <span className="font-normal text-text2">· {t.categories[categoria]}</span></legend>
       <div className="flex flex-wrap gap-2">
         {opcions.map((o) => {
           const on = valor === o.v
           return (
-            <label key={o.v ?? 'defecte'} className={`flex min-h-11 cursor-pointer items-center gap-1 rounded-xl border px-3 text-[15px] font-semibold ${o.classe} ${on ? 'ring-2 ring-primari ring-offset-2 ring-offset-fons' : ''}`}>
+            <label key={o.v ?? 'defecte'} className={`cp-mostra-color ${on ? 'is-actiu' : ''}`} style={o.hex ? ({ '--col': o.hex } as CSSProperties) : undefined}>
               <input type="radio" name={nom} className="sr-only" checked={on} onChange={() => onCanvi(o.v)} />
-              <span aria-hidden="true">{on ? <Glif nom="ok" glif="✓ " className="inline h-4 w-4" /> : ''}</span>
+              <span className="cp-mostra-punt" aria-hidden="true">{on && !o.hex ? <Icona nom="ok" className="h-3 w-3" /> : null}</span>
               {o.text}
+              {on ? <Icona nom="ok" className="ml-auto h-4 w-4" /> : null}
             </label>
           )
         })}

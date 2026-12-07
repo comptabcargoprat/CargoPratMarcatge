@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ca } from '../i18n/ca'
 import { rpcFormador } from '../lib/api'
 import { dataLlarga, diesEntre, hhmm } from '../lib/dates'
 import { Badge, Button, CampData, CampHora, Field, Modal, SelectorColor, useToast } from '../ui'
 import { missatge, TO_TIPUS, type Color, type Excepcio, type Festiu } from './calTipus'
+import { permet } from './paleta'
 import type { Curs } from './Cursos'
 
 type Estat = 'normal' | 'festiu' | 'no_lectiu' | 'horari_especial' | 'lectiu_extra'
@@ -58,6 +59,11 @@ function Cos({ proposta, curs, cursos, festius, excepcions, onTanca, onCanvi }: 
 
   const esFestiu = estat === 'festiu' || estat === 'no_lectiu'
   const esExc = estat === 'horari_especial' || estat === 'lectiu_extra'
+  // Si en canviar l'estat el color triat no és de la nova categoria, es torna al color per defecte
+  useEffect(() => {
+    if (!permet(esFestiu ? 'festiu' : 'excepcio', color)) setColor(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [esFestiu, esExc])
   const altresCursos = cursos.filter((c) => c.id !== curs.id)
   const nouDia = !proposta.fixa
   const opcions: { v: Estat; text: string }[] = [
@@ -190,7 +196,7 @@ function Cos({ proposta, curs, cursos, festius, excepcions, onTanca, onCanvi }: 
 
       {estat !== 'normal' ? (
         <>
-          <SelectorColor valor={color} onCanvi={setColor} />
+          <SelectorColor categoria={esFestiu ? 'festiu' : 'excepcio'} valor={color} onCanvi={setColor} />
           <label className="flex min-h-11 items-start gap-3">
             <input type="checkbox" className="mt-1 h-5 w-5 accent-primari" checked={mostra} onChange={(e) => setMostra(e.target.checked)} />
             <span className="block text-[15px] font-semibold">{t.mostraNomDia}</span>

@@ -9,6 +9,8 @@ import { Badge, Button, CampData, CampHora, DataTable, Empty, ErrorState, Modal,
 import { missatge } from './calTipus'
 import { useCursos } from './Cursos'
 import { useEstat } from './estat'
+import { TOTS, useFiltreCurs } from './filtreCurs'
+import { FranjaCurs } from './FranjaCurs'
 import { MotiuCamp } from './MotiuCamp'
 import { useNotaMax } from './notaMax'
 
@@ -20,7 +22,6 @@ type Avis = {
 type MarcaAvis = { tipus: 'ENTRADA' | 'SORTIDA'; hora: string }
 type Alu = { id: string; num: number; nom: string; curs_id: string | null }
 
-const TOTS = '__tots'
 const LIMIT = 300
 const t = ca.avisosPantalla
 const hhmmMadrid = (iso: string) =>
@@ -30,12 +31,11 @@ const dataHora = (iso: string) =>
 
 /** F5 · Safata d'avisos: filtre per estat, curs i dates; revisió amb nota visible a l'alumne i creació de la marca indicada. */
 export default function Avisos() {
-  const { cursos, carregat } = useCursos()
+  const { cursos } = useCursos()
   const avisa = useToast()
   const notaMax = useNotaMax()
   const [estat, setEstat] = useEstat<string>('avisos.estat', 'nou')
-  const [desatCurs, setCurs] = useEstat<string>('avisos.curs', TOTS, 'local')
-  const curs = !carregat || desatCurs === TOTS || cursos.some((c) => c.id === desatCurs) ? desatCurs : TOTS
+  const { filtre: curs, setFiltre: setCurs, nom: nomFiltre } = useFiltreCurs('avisos')
   const [des, setDes] = useEstat<string>('avisos.des', '')
   const [fins, setFins] = useEstat<string>('avisos.fins', '')
   const [filtreAlumne, setFiltreAlumne] = useEstat<string>('avisos.alumne', TOTS)
@@ -196,6 +196,7 @@ export default function Avisos() {
         <h1 className="text-2xl font-bold">{t.titol}</h1>
         {nousTotal !== null && nousTotal > 0 ? <Badge to="pe">{t.nousN(nousTotal)}</Badge> : null}
       </div>
+      <FranjaCurs nom={nomFiltre} camps={[{ etiqueta: ca.formador.guia.resumAvisosNous, valor: <span className="hora">{nousTotal ?? '—'}</span> }]} />
       <p className="text-text2">{t.ajuda}</p>
 
       <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -224,19 +225,20 @@ export default function Avisos() {
             files={avisos}
             id={(a) => a.id}
             columnes={[
-              { clau: 'dia', titol: t.colDia, cel: (a) => <span className="first-letter:uppercase">{formataData(a.data)}</span> },
-              { clau: 'alumne', titol: t.colAlumne, cel: (a) => <span className="font-semibold">{alu[a.alumne_id]?.nom ?? '—'}</span> },
-              { clau: 'curs', titol: t.colCurs, cel: (a) => { const c = alu[a.alumne_id]?.curs_id; return c ? nomCurs[c] ?? '—' : <Badge to="ne">{ca.alumnes.senseCurs}</Badge> } },
-              { clau: 'categoria', titol: t.colCategoria, cel: (a) => <Badge to="in">{ca.alumne.categories[a.categoria] ?? a.categoria}</Badge> },
+              { clau: 'dia', titol: t.colDia, valor: (a) => formataData(a.data), ordre: (a) => a.data, cel: (a) => <span className="first-letter:uppercase">{formataData(a.data)}</span> },
+              { clau: 'alumne', titol: t.colAlumne, valor: (a) => alu[a.alumne_id]?.nom, cel: (a) => <span className="font-semibold">{alu[a.alumne_id]?.nom ?? '—'}</span> },
+              { clau: 'curs', titol: t.colCurs, valor: (a) => { const c = alu[a.alumne_id]?.curs_id; return c ? nomCurs[c] ?? '' : ca.alumnes.senseCurs }, cel: (a) => { const c = alu[a.alumne_id]?.curs_id; return c ? nomCurs[c] ?? '—' : <Badge to="ne">{ca.alumnes.senseCurs}</Badge> } },
+              { clau: 'categoria', titol: t.colCategoria, valor: (a) => ca.alumne.categories[a.categoria] ?? a.categoria, cel: (a) => <Badge to="in">{ca.alumne.categories[a.categoria] ?? a.categoria}</Badge> },
               {
                 clau: 'marca', titol: t.colMarca,
+                valor: (a) => (a.marca_indicada ? `${a.marca_indicada === 'ENTRADA' ? ca.alumne.entrada : ca.alumne.sortida}${a.hora_indicada ? ` · ${hhmm(a.hora_indicada)}` : ''}` : ''),
                 cel: (a) => a.marca_indicada
                   ? <span>{a.marca_indicada === 'ENTRADA' ? ca.alumne.entrada : ca.alumne.sortida}{a.hora_indicada ? <> · <span className="hora">{hhmm(a.hora_indicada)}</span></> : null}</span>
                   : <span className="text-text2">—</span>,
               },
-              { clau: 'comentari', titol: t.colComentari, cel: (a) => <span className="line-clamp-2 max-w-64 text-text2">{a.comentari || '—'}</span> },
+              { clau: 'comentari', titol: t.colComentari, valor: (a) => a.comentari, cel: (a) => <span className="line-clamp-2 max-w-64 text-text2">{a.comentari || '—'}</span> },
               {
-                clau: 'estat', titol: t.colEstat,
+                clau: 'estat', titol: t.colEstat, valor: (a) => (a.estat === 'nou' ? t.nou : t.revisat),
                 cel: (a) => (
                   <span className="inline-flex flex-wrap items-center gap-1">
                     <Badge to={a.estat === 'nou' ? 'pe' : 'ok'}>{a.estat === 'nou' ? t.nou : t.revisat}</Badge>

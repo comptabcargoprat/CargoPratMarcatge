@@ -9,20 +9,19 @@ import { Badge, Button, DataTable, Empty, ErrorState, Field, Modal, Select, Spin
 import { missatge } from './calTipus'
 import { useCursos } from './Cursos'
 import { MotiuCamp } from './MotiuCamp'
-import { useEstat } from './estat'
+import { TOTS, useFiltreCurs } from './filtreCurs'
+import { FranjaCurs } from './FranjaCurs'
 
 type Fila = { alumne_id: string; nom: string; curs_id: string | null; dia: string; hora_entrada: string; fitxatge_id: number }
 type AvisRes = { id: string; alumne_id: string; data: string; categoria: string; marca_indicada: 'ENTRADA' | 'SORTIDA' | null; hora_indicada: string | null }
 
-const TOTS = '__tots'
 const t = ca.senseSortida
 
 /** F4 · Entrades de dies passats sense sortida, amb l'avís de l'alumne (si n'hi ha) i l'acció ràpida «Afegeix la sortida». */
 export default function SenseSortida() {
   const { cursos, carregat } = useCursos()
   const avisa = useToast()
-  const [desat, setFiltre] = useEstat<string>('sensesortida.curs', TOTS, 'local')
-  const filtre = !carregat || desat === TOTS || cursos.some((c) => c.id === desat) ? desat : TOTS
+  const { filtre, setFiltre, nom: nomFiltre } = useFiltreCurs('sensesortida')
   const [files, setFiles] = useState<Fila[] | null>(null)
   const [params, setParams] = useSearchParams()
   const alumneF = params.get('alumne')
@@ -106,6 +105,7 @@ export default function SenseSortida() {
           {cursos.map((c) => <option key={c.id} value={c.id}>{c.nom}</option>)}
         </Select>
       </div>
+      <FranjaCurs nom={nomFiltre} camps={[{ etiqueta: ca.formador.guia.resumPendents, valor: <span className="hora">{files ? llista.length : '—'}</span> }]} />
       <p className="text-text2">{t.ajuda}</p>
 
       {alumneF ? (
@@ -123,12 +123,13 @@ export default function SenseSortida() {
           files={llista}
           id={(f) => String(f.fitxatge_id)}
           columnes={[
-            { clau: 'nom', titol: t.colAlumne, cel: (f) => <Link to={`/formador/alumnes/${f.alumne_id}`} className="font-semibold text-enllac underline">{f.nom}</Link> },
-            { clau: 'curs', titol: t.colCurs, cel: (f) => (f.curs_id ? nomCurs[f.curs_id] ?? '—' : <Badge to="ne">{ca.alumnes.senseCurs}</Badge>) },
-            { clau: 'dia', titol: t.colDia, cel: (f) => <span className="first-letter:uppercase">{formataData(f.dia)}</span> },
-            { clau: 'entrada', titol: t.colEntrada, cel: (f) => <span className="hora">{f.hora_entrada}</span> },
+            { clau: 'nom', titol: t.colAlumne, valor: (f) => f.nom, cel: (f) => <Link to={`/formador/alumnes/${f.alumne_id}`} className="font-semibold text-enllac underline">{f.nom}</Link> },
+            { clau: 'curs', titol: t.colCurs, valor: (f) => (f.curs_id ? nomCurs[f.curs_id] ?? '' : ca.alumnes.senseCurs), cel: (f) => (f.curs_id ? nomCurs[f.curs_id] ?? '—' : <Badge to="ne">{ca.alumnes.senseCurs}</Badge>) },
+            { clau: 'dia', titol: t.colDia, valor: (f) => formataData(f.dia), ordre: (f) => f.dia, cel: (f) => <span className="first-letter:uppercase">{formataData(f.dia)}</span> },
+            { clau: 'entrada', titol: t.colEntrada, valor: (f) => f.hora_entrada, cel: (f) => <span className="hora">{f.hora_entrada}</span> },
             {
               clau: 'avis', titol: t.colAvis,
+              valor: (f) => { const a = avisDe(f); return a ? `${ca.alumne.categories[a.categoria] ?? a.categoria}${a.marca_indicada === 'SORTIDA' && a.hora_indicada ? ` · ${hhmm(a.hora_indicada)}` : ''}` : '' },
               cel: (f) => {
                 const a = avisDe(f)
                 if (!a) return <span className="text-text2">—</span>

@@ -8,9 +8,7 @@ export { Field } from './Field'
 export { ToastProvider, useToast } from './Toast'
 export { Empty, ErrorState } from './Estats'
 export { Spinner } from './Spinner'
-export { Icona, Glif, type NomIcona } from './Icona'
-export { AlternaTema } from './AlternaTema' // TEMA-NOU
-export { Segments } from './Segments' // TEMA-NOU
+export { Icona, type NomIcona } from './Icona'
 export { Tema, Logo } from './Tema'
 export { Select } from './Select'
 export { Qr } from './Qr'

@@ -153,11 +153,11 @@ export default function Formadors() {
           files={llista}
           id={(f) => f.id}
           columnes={[
-            { clau: 'nom', titol: t.colNom, cel: (f) => <span className="font-semibold">{f.nom}{f.id === formador?.id ? <span className="font-normal text-text2"> {t.jo}</span> : null}</span> },
-            { clau: 'correu', titol: t.colCorreu, cel: (f) => <span className="break-all">{f.email}</span> },
-            { clau: 'rol', titol: t.colRol, cel: (f) => <Badge to={f.rol === 'admin' ? 'in' : 'ne'}>{f.rol === 'admin' ? t.admin : t.formador}</Badge> },
-            { clau: 'estat', titol: t.colEstat, cel: (f) => <Badge to={f.actiu ? 'ok' : 'er'}>{f.actiu ? t.actiu : t.inactiu}</Badge> },
-            { clau: 'acces', titol: t.colAcces, cel: (f) => (f.darrer_acces ? dataHora(f.darrer_acces) : <span className="text-text2">{t.mai}</span>) },
+            { clau: 'nom', titol: t.colNom, valor: (f) => f.nom, cel: (f) => <span className="font-semibold">{f.nom}{f.id === formador?.id ? <span className="font-normal text-text2"> {t.jo}</span> : null}</span> },
+            { clau: 'correu', titol: t.colCorreu, valor: (f) => f.email, cel: (f) => <span className="break-all">{f.email}</span> },
+            { clau: 'rol', titol: t.colRol, valor: (f) => (f.rol === 'admin' ? t.admin : t.formador), cel: (f) => <Badge to={f.rol === 'admin' ? 'in' : 'ne'}>{f.rol === 'admin' ? t.admin : t.formador}</Badge> },
+            { clau: 'estat', titol: t.colEstat, valor: (f) => (f.actiu ? t.actiu : t.inactiu), cel: (f) => <Badge to={f.actiu ? 'ok' : 'er'}>{f.actiu ? t.actiu : t.inactiu}</Badge> },
+            { clau: 'acces', titol: t.colAcces, valor: (f) => (f.darrer_acces ? dataHora(f.darrer_acces) : t.mai), ordre: (f) => f.darrer_acces ?? '', cel: (f) => (f.darrer_acces ? dataHora(f.darrer_acces) : <span className="text-text2">{t.mai}</span>) },
             { clau: 'accio', titol: t.colAccio, dreta: true, cel: (f) => <Button mida="petit" variant="secundari" onClick={() => obreEdita(f)}>{t.edita}</Button> },
           ]}
         />

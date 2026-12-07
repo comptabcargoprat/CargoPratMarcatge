@@ -1,11 +1,10 @@
 import type { ReactNode } from 'react'
 import { ca } from '../i18n/ca'
-import { useTemaNou } from '../tema'
 import { Button } from './Button'
 import { Icona } from './Icona'
 
 /** Estat buit: una invitació a actuar, no un decorat. */
-// TEMA-NOU · Il·lustració monocroma de traç fi (1,5 px, gris) amb un detall en blau de marca.
+// Il·lustració monocroma de traç fi (1,5 px, gris) amb un detall en blau de marca.
 function Illustracio() {
   return (
     <svg className="mx-auto mb-4 h-[84px] w-[120px] text-text2" viewBox="0 0 120 84" fill="none" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -19,10 +18,9 @@ function Illustracio() {
 }
 
 export function Empty({ titol, text, accio }: { titol: string; text?: string; accio?: ReactNode }) {
-  const nou = useTemaNou() // TEMA-NOU
   return (
     <div data-ui="empty" className="rounded-2xl border border-dashed border-vora p-8 text-center">
-      {nou ? <Illustracio /> : null}
+      <Illustracio />
       <p className="text-lg font-bold">{titol}</p>
       {text ? <p className="mx-auto mt-1 max-w-prose text-text2">{text}</p> : null}
       {accio ? <div className="mt-4">{accio}</div> : null}

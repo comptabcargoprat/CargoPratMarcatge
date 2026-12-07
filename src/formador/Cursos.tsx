@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { supabase } from '../lib/supabase'
+import { useAuth } from './Auth'
 
 export type Curs = { id: string; nom: string; any_academic: string; hora_inici: string; hora_fi: string; actiu: boolean }
 type Ctx = {
@@ -20,14 +21,17 @@ export function useCursos(): Ctx {
 
 const CLAU = 'cpm.curs'
 
-// Selector de curs persistent (localStorage), compartit per tota la consola.
+// Curs actiu: es recorda per formador (localStorage) i en tornar a entrar es recupera l'últim triat.
+// Compartit per tota la consola: capçalera, pantalles i cerca.
 export function CursosProvider({ children }: { children: ReactNode }) {
   const [cursos, setCursos] = useState<Curs[]>([])
   const [carregat, setCarregat] = useState(false)
   const [error, setError] = useState('')
+  const { formador } = useAuth()
+  const clau = `${CLAU}.${formador?.id ?? 'anon'}`
   const [cursId, setCursIdEstat] = useState(() => {
     try {
-      return localStorage.getItem(CLAU) ?? ''
+      return localStorage.getItem(clau) ?? localStorage.getItem(CLAU) ?? ''
     } catch {
       return ''
     }
@@ -53,11 +57,11 @@ export function CursosProvider({ children }: { children: ReactNode }) {
   const setCursId = useCallback((id: string) => {
     setCursIdEstat(id)
     try {
-      localStorage.setItem(CLAU, id)
+      localStorage.setItem(clau, id)
     } catch {
       /* mode privat: no es recorda */
     }
-  }, [])
+  }, [clau])
 
   // Si el curs desat no existeix, triem el primer actiu
   const efectiu = useMemo(() => {

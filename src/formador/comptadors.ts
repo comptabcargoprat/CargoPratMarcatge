@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom'
 import { rpcFormador } from '../lib/api'
 import { supabase } from '../lib/supabase'
 
-// TEMA-NOU · Números del menú lateral (estètica «guia»). Es refresquen en navegar i cada minut.
+
 export type Comptadors = { alumnes: number | null; senseSortida: number | null; avisos: number | null }
 
 export function useComptadors(): Comptadors {

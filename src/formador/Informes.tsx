@@ -6,8 +6,7 @@ import { avuiIso, dataCurta } from '../lib/dates'
 import { durada, saldo } from '../lib/format'
 import { imprimeixZona } from '../lib/imprimeix'
 import { Badge, Button, CampData, DataTable, Empty, ErrorState, Select, Spinner, useToast } from '../ui'
-import { useGuia } from '../tema' // TEMA-NOU
-import { InformesGuia } from './GraficsGuia' // TEMA-NOU
+import { InformesGuia } from './GraficsGuia'
 import { missatge } from './calTipus'
 import { useCursos } from './Cursos'
 import { useEstat } from './estat'
@@ -33,7 +32,6 @@ const csvCel = (v: string | number) => {
 /** F6 · Informe per curs i període: taula per alumne, exportació CSV i impressió amb capçalera. */
 export default function Informes() {
   const { curs, cursId, carregat } = useCursos()
-  const guia = useGuia() // TEMA-NOU
   const avisa = useToast()
   const [preset, setPreset] = useEstat<Preset>('informes.preset', 'curs')
   const [des, setDes] = useEstat<string>('informes.des', '')
@@ -127,13 +125,13 @@ export default function Informes() {
           {files && visibles.length === 0 ? <Empty titol={t.cap} text={t.capText} /> : null}
           {files && visibles.length > 0 ? (
             <>
-              {guia ? <InformesGuia files={visibles} /> : null}{/* TEMA-NOU */}
+              <InformesGuia files={visibles} />
               <DataTable
                 files={visibles}
                 id={(f) => f.alumne_id}
                 columnes={[
                   {
-                    clau: 'nom', titol: t.colAlumne,
+                    clau: 'nom', titol: t.colAlumne, valor: (f) => f.nom,
                     cel: (f) => (
                       <span className="inline-flex flex-wrap items-center gap-2">
                         <Link to={`/formador/alumnes/${f.alumne_id}`} className="font-semibold text-enllac underline">{f.nom}</Link>
@@ -141,19 +139,19 @@ export default function Informes() {
                       </span>
                     ),
                   },
-                  { clau: 'esp', titol: t.colEsperades, cel: (f) => <span className="hora">{durada(f.totals.minuts_esperats)}</span> },
-                  { clau: 'fet', titol: t.colFetes, cel: (f) => <span className="hora">{durada(f.totals.minuts_ordinaris)}</span> },
-                  { clau: 'sal', titol: t.colSaldo, cel: (f) => <span className="hora">{saldo(f.totals.saldo_minuts)}</span> },
-                  { clau: 'amp', titol: t.colAmpliades, cel: (f) => <span className="hora">{durada(f.totals.minuts_ampliats)}</span> },
-                  { clau: 'pct', titol: t.colAssist, cel: (f) => { const p = pct(f.totals); return <span className="hora">{p === null ? t.senseSessions : `${p}%`}</span> } },
-                  { clau: 'dies', titol: t.colDies, cel: (f) => <span className="hora">{f.totals.dies_assistits}/{f.totals.dies_lectius}</span> },
+                  { clau: 'esp', titol: t.colEsperades, valor: (f) => durada(f.totals.minuts_esperats), ordre: (f) => f.totals.minuts_esperats, cel: (f) => <span className="hora">{durada(f.totals.minuts_esperats)}</span> },
+                  { clau: 'fet', titol: t.colFetes, valor: (f) => durada(f.totals.minuts_ordinaris), ordre: (f) => f.totals.minuts_ordinaris, cel: (f) => <span className="hora">{durada(f.totals.minuts_ordinaris)}</span> },
+                  { clau: 'sal', titol: t.colSaldo, valor: (f) => saldo(f.totals.saldo_minuts), ordre: (f) => f.totals.saldo_minuts, cel: (f) => <span className="hora">{saldo(f.totals.saldo_minuts)}</span> },
+                  { clau: 'amp', titol: t.colAmpliades, valor: (f) => durada(f.totals.minuts_ampliats), ordre: (f) => f.totals.minuts_ampliats, cel: (f) => <span className="hora">{durada(f.totals.minuts_ampliats)}</span> },
+                  { clau: 'pct', titol: t.colAssist, valor: (f) => { const p = pct(f.totals); return p === null ? t.senseSessions : `${p}%` }, ordre: (f) => pct(f.totals), cel: (f) => { const p = pct(f.totals); return <span className="hora">{p === null ? t.senseSessions : `${p}%`}</span> } },
+                  { clau: 'dies', titol: t.colDies, valor: (f) => `${f.totals.dies_assistits}/${f.totals.dies_lectius}`, ordre: (f) => f.totals.dies_assistits, cel: (f) => <span className="hora">{f.totals.dies_assistits}/{f.totals.dies_lectius}</span> },
                   {
-                    clau: 'falt', titol: t.colFaltes,
+                    clau: 'falt', titol: t.colFaltes, valor: (f) => f.totals.faltes,
                     cel: (f) => f.totals.faltes === 0
                       ? <span className="hora">0</span>
                       : <span><span className="hora font-semibold">{f.totals.faltes}</span> <span className="text-[13px] text-text2">({f.totals.faltes_avisades} {t.colAvisades.toLowerCase()})</span></span>,
                   },
-                  { clau: 'ss', titol: t.colSenseSortida, cel: (f) => (f.totals.dies_sense_sortida > 0 ? <Badge to="pe">{f.totals.dies_sense_sortida}</Badge> : <span className="hora">0</span>) },
+                  { clau: 'ss', titol: t.colSenseSortida, valor: (f) => f.totals.dies_sense_sortida, cel: (f) => (f.totals.dies_sense_sortida > 0 ? <Badge to="pe">{f.totals.dies_sense_sortida}</Badge> : <span className="hora">0</span>) },
                 ]}
               />
               <p className="text-[13px] text-text2">{t.ampliadesNota}</p>

@@ -3,9 +3,10 @@ import { useNavigate } from 'react-router-dom'
 import { ca } from '../i18n/ca'
 import { supabase } from '../lib/supabase'
 import { Badge, Icona, type NomIcona } from '../ui'
+import { iniciais } from '../ui/Grafics'
 import { useCursos } from './Cursos'
 
-// TEMA-NOU · Barra de cerca de la capçalera (estètica «guia»): alumnes i pantalles, amb àmbit i ⌘K.
+
 type Alumne = { id: string; num: number; nom: string; estat: 'actiu' | 'baixa' }
 export type Pantalla = { ruta: string; text: string; icona: NomIcona }
 type Opcio = { clau: string; text: string; sub?: string; icona?: NomIcona; baixa?: boolean; va: () => void }
@@ -22,14 +23,14 @@ export function CercaGuia({ pantalles, desti }: { pantalles: Pantalla[]; desti: 
   const seq = useRef(0)
   const [q, setQ] = useState('')
   const [obert, setObert] = useState(false)
-  const [ambit, setAmbit] = useState<'global' | 'curs'>('global')
+  const [ambit, setAmbit] = useState<'global' | 'curs'>('curs')
   const [alumnes, setAlumnes] = useState<Alumne[]>([])
   const [actiu, setActiu] = useState(0)
 
-  // Drecera Ctrl/⌘ + K
+  // Drecera Ctrl/⌘ + F (substitueix la cerca del navegador a la consola)
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
         e.preventDefault()
         camp.current?.focus()
         setObert(true)
@@ -64,7 +65,7 @@ export function CercaGuia({ pantalles, desti }: { pantalles: Pantalla[]; desti: 
   const tanca = () => { setObert(false); setQ(''); setAlumnes([]); camp.current?.blur() }
   const nq = norm(q.trim())
   const opcions: Opcio[] = [
-    ...(ambit === 'global' && nq ? pantalles.filter((p) => norm(p.text).includes(nq)).map((p) => ({ clau: `p-${p.ruta}`, text: p.text, icona: p.icona, va: () => { nav(desti(p.ruta)); tanca() } })) : []),
+    ...(nq ? pantalles.filter((p) => norm(p.text).includes(nq)).map((p) => ({ clau: `p-${p.ruta}`, text: p.text, icona: p.icona, va: () => { nav(desti(p.ruta)); tanca() } })) : []),
     ...alumnes.map((a) => ({ clau: `a-${a.id}`, text: a.nom, sub: `#${a.num}`, baixa: a.estat === 'baixa', va: () => { nav(`/formador/alumnes/${a.id}`); tanca() } })),
   ]
   const nPant = opcions.filter((o) => o.clau.startsWith('p-')).length
@@ -80,7 +81,7 @@ export function CercaGuia({ pantalles, desti }: { pantalles: Pantalla[]; desti: 
   const fila = (o: Opcio, i: number) => (
     <li key={o.clau} id={`${id}-${i}`} role="option" aria-selected={i === iActiu} className="cp-opcio" data-actiu={i === iActiu || undefined}
       onPointerDown={(e) => e.preventDefault()} onClick={o.va} onMouseEnter={() => setActiu(i)}>
-      {o.icona ? <Icona nom={o.icona} className="h-4 w-4 shrink-0" /> : <span className="cp-avatar cp-avatar-s cp-bg-navy" aria-hidden="true">{o.text.slice(0, 1).toUpperCase()}</span>}
+      {o.icona ? <Icona nom={o.icona} className="h-4 w-4 shrink-0" /> : <span className="cp-avatar cp-avatar-s cp-bg-navy" aria-hidden="true">{iniciais(o.text)}</span>}
       <span className="cp-opcio-text">{o.text}</span>
       {o.sub ? <span className="cp-opcio-sub">{o.sub}</span> : null}
       {o.baixa ? <Badge to="ne">{ca.alumnes.baixa}</Badge> : null}
@@ -99,7 +100,7 @@ export function CercaGuia({ pantalles, desti }: { pantalles: Pantalla[]; desti: 
         <button type="button" className="cp-cerca-ambit" aria-label={t.ambitCanvia} onClick={() => setAmbit(ambit === 'global' ? 'curs' : 'global')}>
           <Icona nom="filtre" className="h-3.5 w-3.5" />{ambit === 'global' ? t.ambitGlobal : t.ambitCurs}
         </button>
-        <kbd className="cp-kbd" aria-hidden="true">Ctrl K</kbd>
+        <kbd className="cp-kbd" aria-hidden="true">Ctrl F</kbd>
       </div>
       {obert && q.trim().length > 0 ? (
         <div className="cp-popover cp-resultats">

@@ -2,17 +2,19 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Icona, type NomIcona } from './Icona'
 
-// TEMA-NOU · Components de gràfics i targetes de la guia d'estil (només s'usen amb l'estètica «guia»).
+
 // SVG net, sense degradats ni ombres: colors només de la paleta corporativa (classes cp-* a tema.guia.css).
 
 export type To = 'navy' | 'brand' | 'accent' | 'orange' | 'ok' | 'gris'
 
 const PUNTS = 'M'
 
-/** Iniciais per a avatars (dues primeres paraules). */
+/** Iniciais per a avatars: nom i dos cognoms (3 lletres) si hi són totes; amb 2 paraules, 2; amb 1, 1.
+ *  Amb més de tres paraules (noms compostos) es pren la primera i les dues últimes. */
 export function iniciais(nom: string): string {
   const p = nom.trim().split(/\s+/).filter(Boolean)
-  return ((p[0]?.[0] ?? '') + (p[1]?.[0] ?? '')).toUpperCase() || '·'
+  const triades = p.length >= 3 ? [p[0], p[p.length - 2], p[p.length - 1]] : p
+  return triades.map((x) => x[0]).join('').toUpperCase() || '·'
 }
 const TONS_AVATAR: To[] = ['navy', 'accent', 'orange', 'ok', 'brand']
 export function tonAvatar(clau: string): To {

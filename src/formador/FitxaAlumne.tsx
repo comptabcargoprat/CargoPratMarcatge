@@ -5,12 +5,11 @@ import { rpcFormador } from '../lib/api'
 import { avuiIso, dataCurta, hhmm, momentMadrid } from '../lib/dates'
 import { data as formataData, durada, saldo } from '../lib/format'
 import { supabase } from '../lib/supabase'
-import { Badge, Button, Card, CampData, DataTable, Empty, ErrorState, Field, Glif, Modal, Select, Spinner, Stat, Tabs, useToast } from '../ui'
+import { Badge, Button, Card, CampData, DataTable, Empty, ErrorState, Field, Icona, Modal, Select, Spinner, Stat, Tabs, useToast } from '../ui'
 import type { To } from '../ui/Badge'
 import { useAuth } from './Auth'
 import { COLS_EXCEPCIO, COLS_FESTIU, COLS_PERIODE, missatge, type Excepcio, type Festiu, type Periode } from './calTipus'
-import { useGuia } from '../tema' // TEMA-NOU
-import { FitxaGuia } from './GraficsGuia' // TEMA-NOU
+import { FitxaGuia } from './GraficsGuia'
 import { useCursos } from './Cursos'
 import { useEstat } from './estat'
 import { MotiuCamp } from './MotiuCamp'
@@ -74,7 +73,6 @@ function estatDia(d: Dia): { to: To; text: string } {
 
 /** F3 · Fitxa de l'alumne: resum, calendari amb correccions, avisos i dispositius. */
 export default function FitxaAlumne() {
-  const guia = useGuia() // TEMA-NOU
   const { id = '' } = useParams()
   const { esAdmin } = useAuth()
   const { cursos } = useCursos()
@@ -306,7 +304,7 @@ export default function FitxaAlumne() {
 
   return (
     <div className="grid gap-4">
-      <Link to="/formador/alumnes" className="text-[15px] font-semibold text-enllac underline"><Glif nom="enrere" glif="←" className="inline h-4 w-4 align-[-3px]" /> {t.enrere}</Link>
+      <Link to="/formador/alumnes" className="text-[15px] font-semibold text-enllac underline"><Icona nom="enrere" className="inline h-4 w-4 align-[-3px]" /> {t.enrere}</Link>
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold">{alumne.nom}</h1>
         <span className="hora text-text2">#{alumne.num}</span>
@@ -377,16 +375,16 @@ export default function FitxaAlumne() {
           </div>
           {resum.dies_sense_sortida > 0 ? <div className="col-span-2 md:col-span-4"><Badge to="pe">{ca.alumne.senseSortidaAvis(resum.dies_sense_sortida)}</Badge></div> : null}
         </Card>
-        {guia ? <FitxaGuia resum={resum} /> : null}{/* TEMA-NOU */}
+        <FitxaGuia resum={resum} />
         </>
       ) : <Spinner />)}
 
       {pestanya === 'calendari' && (
         <div className="grid gap-3">
           <div className="flex items-center justify-between gap-2">
-            <Button variant="secundari" aria-label={ca.alumne.mesAnterior} onClick={() => { setDies(null); setOff(off - 1) }}><Glif nom="esquerra" glif="‹" /></Button>
+            <Button variant="secundari" aria-label={ca.alumne.mesAnterior} onClick={() => { setDies(null); setOff(off - 1) }}><Icona nom="esquerra" /></Button>
             <h2 className="font-bold first-letter:uppercase">{titolMes}</h2>
-            <Button variant="secundari" aria-label={ca.alumne.mesSeguent} disabled={off >= 0} onClick={() => { setDies(null); setOff(off + 1) }}><Glif nom="dreta" glif="›" /></Button>
+            <Button variant="secundari" aria-label={ca.alumne.mesSeguent} disabled={off >= 0} onClick={() => { setDies(null); setOff(off + 1) }}><Icona nom="dreta" /></Button>
           </div>
           <div><Button onClick={obreNova}>{t.afegeixMarca}</Button></div>
           {errDies ? <ErrorState titol={errDies} onReintenta={() => void carregaDies()} /> : null}
@@ -486,9 +484,9 @@ export default function FitxaAlumne() {
               files={events}
               id={(e) => String(e.id)}
               columnes={[
-                { clau: 'quan', titol: t.colQuan, cel: (e) => <span className="hora">{dataHora(e.quan)}</span> },
-                { clau: 'event', titol: t.colEvent, cel: (e) => t.events[e.event] ?? e.event },
-                { clau: 'detall', titol: t.colDetall, cel: (e) => e.detall ?? '—' },
+                { clau: 'quan', titol: t.colQuan, valor: (e) => dataHora(e.quan), ordre: (e) => e.quan, cel: (e) => <span className="hora">{dataHora(e.quan)}</span> },
+                { clau: 'event', titol: t.colEvent, valor: (e) => t.events[e.event] ?? e.event, cel: (e) => t.events[e.event] ?? e.event },
+                { clau: 'detall', titol: t.colDetall, valor: (e) => e.detall, cel: (e) => e.detall ?? '—' },
               ]}
             />
           )}

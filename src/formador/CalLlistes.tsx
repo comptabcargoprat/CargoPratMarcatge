@@ -2,9 +2,11 @@ import { useState } from 'react'
 import { ca } from '../i18n/ca'
 import { rpcFormador } from '../lib/api'
 import { dataCurta, hhmm } from '../lib/dates'
-import { Badge, Button, DataTable, Empty, useToast } from '../ui'
+import { Button, DataTable, Empty, useToast } from '../ui'
 import { Confirma } from './Confirma'
-import { missatge, TO_TIPUS, type Excepcio, type Festiu } from './calTipus'
+import { EtiquetaColor } from '../ui/EtiquetaColor'
+import { missatge, type Excepcio, type Festiu } from './calTipus'
+import { COLOR_DEFECTE } from './paleta'
 
 export function CalFestius({ cursId, festius, onNou, onEdita, onCanvi }: {
   cursId: string; festius: Festiu[]; onNou: () => void; onEdita: (data: string) => void; onCanvi: () => void
@@ -38,9 +40,9 @@ export function CalFestius({ cursId, festius, onNou, onEdita, onCanvi }: {
           files={festius}
           id={(f) => f.data}
           columnes={[
-            { clau: 'data', titol: t.festColData, cel: (f) => <span className="font-semibold">{dataCurta(f.data)}</span> },
-            { clau: 'nom', titol: t.festColNom, cel: (f) => (f.color ? <Badge to={f.color}>{f.nom}</Badge> : f.nom) },
-            { clau: 'tipus', titol: t.festColTipus, cel: (f) => <Badge to={f.color ?? TO_TIPUS[f.tipus]}>{t.tipus[f.tipus]}</Badge> },
+            { clau: 'data', titol: t.festColData, valor: (f) => dataCurta(f.data), ordre: (f) => f.data, cel: (f) => <span className="font-semibold">{dataCurta(f.data)}</span> },
+            { clau: 'nom', titol: t.festColNom, valor: (f) => f.nom, cel: (f) => (f.color ? <EtiquetaColor color={f.color}>{f.nom}</EtiquetaColor> : f.nom) },
+            { clau: 'tipus', titol: t.festColTipus, valor: (f) => t.tipus[f.tipus], cel: (f) => <EtiquetaColor color={f.color ?? COLOR_DEFECTE[f.tipus]}>{t.tipus[f.tipus]}</EtiquetaColor> },
             {
               clau: 'accions', titol: '', dreta: true,
               cel: (f) => (
@@ -90,10 +92,10 @@ export function CalExcepcions({ cursId, excepcions, onNou, onEdita, onCanvi }: {
           files={excepcions}
           id={(x) => x.data}
           columnes={[
-            { clau: 'data', titol: t.excColData, cel: (x) => <span className="font-semibold">{dataCurta(x.data)}</span> },
-            { clau: 'tipus', titol: t.excColTipus, cel: (x) => <Badge to={x.color ?? TO_TIPUS[x.tipus]}>{t.tipus[x.tipus]}</Badge> },
-            { clau: 'horari', titol: t.excColHorari, cel: (x) => (x.hora_inici ? <span className="hora">{hhmm(x.hora_inici)}–{hhmm(x.hora_fi)}</span> : '—') },
-            { clau: 'motiu', titol: t.excColMotiu, cel: (x) => x.motiu ?? '—' },
+            { clau: 'data', titol: t.excColData, valor: (x) => dataCurta(x.data), ordre: (x) => x.data, cel: (x) => <span className="font-semibold">{dataCurta(x.data)}</span> },
+            { clau: 'tipus', titol: t.excColTipus, valor: (x) => t.tipus[x.tipus], cel: (x) => <EtiquetaColor color={x.color ?? COLOR_DEFECTE[x.tipus]}>{t.tipus[x.tipus]}</EtiquetaColor> },
+            { clau: 'horari', titol: t.excColHorari, valor: (x) => (x.hora_inici ? `${hhmm(x.hora_inici)}–${hhmm(x.hora_fi)}` : ''), cel: (x) => (x.hora_inici ? <span className="hora">{hhmm(x.hora_inici)}–{hhmm(x.hora_fi)}</span> : '—') },
+            { clau: 'motiu', titol: t.excColMotiu, valor: (x) => x.motiu, cel: (x) => x.motiu ?? '—' },
             {
               clau: 'accions', titol: '', dreta: true,
               cel: (x) => (

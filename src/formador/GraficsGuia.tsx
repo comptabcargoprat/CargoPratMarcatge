@@ -3,7 +3,7 @@ import { durada } from '../lib/format'
 import { Card } from '../ui'
 import { Anell, Barres, Donut } from '../ui/Grafics'
 
-// TEMA-NOU · Gràfics de la guia d'estil per a Informes i per a la fitxa de l'alumne (només amb l'estètica «guia»).
+
 type Tot = {
   dies_lectius: number; dies_assistits: number; faltes_avisades: number; faltes_sense_avis: number
   minuts_esperats: number; minuts_ordinaris: number; minuts_ampliats: number; pct_assistencia: number

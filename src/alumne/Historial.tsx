@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ca } from '../i18n/ca'
 import { rpcAlumne } from '../lib/api'
 import { data as formataData, durada, saldo } from '../lib/format'
-import { Badge, Card, Empty, ErrorState, Glif, Spinner, Stat, Tabs } from '../ui'
+import { Badge, Card, Empty, ErrorState, Icona, Spinner, Stat, Tabs } from '../ui'
 import { Button } from '../ui'
 import Enrere from './Enrere'
 import type { To } from '../ui/Badge'
@@ -97,9 +97,9 @@ export default function Historial({ ctx, estat, onEnrere }: { ctx: CtxSessio; es
       )}
 
       <div className="flex items-center justify-between gap-2">
-        <Button variant="secundari" aria-label={ca.alumne.mesAnterior} onClick={() => setOff(off - 1)}><Glif nom="esquerra" glif="‹" /></Button>
+        <Button variant="secundari" aria-label={ca.alumne.mesAnterior} onClick={() => setOff(off - 1)}><Icona nom="esquerra" /></Button>
         <h2 className="font-bold capitalize">{titolMes}</h2>
-        <Button variant="secundari" aria-label={ca.alumne.mesSeguent} disabled={off >= 0} onClick={() => setOff(off + 1)}><Glif nom="dreta" glif="›" /></Button>
+        <Button variant="secundari" aria-label={ca.alumne.mesSeguent} disabled={off >= 0} onClick={() => setOff(off + 1)}><Icona nom="dreta" /></Button>
       </div>
 
       {dies && dies.length === 0 && <Empty titol={ca.alumne.capDia} />}

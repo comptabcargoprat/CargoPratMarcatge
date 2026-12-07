@@ -139,11 +139,11 @@ function Registre() {
             files={files}
             id={(r) => String(r.id)}
             columnes={[
-              { clau: 'quan', titol: t.colQuan, cel: (r) => <span className="hora text-[13px]">{dataHora(r.quan)}</span> },
-              { clau: 'usuari', titol: t.colUsuari, cel: (r) => <span className="break-all">{r.usuari_email ?? '—'}</span> },
-              { clau: 'accio', titol: t.colAccio, cel: (r) => <Badge to={toAccio(r.accio)}>{t.accions[r.accio] ?? r.accio}</Badge> },
-              { clau: 'taula', titol: t.colTaula, cel: (r) => t.taules[r.taula] ?? r.taula },
-              { clau: 'fila', titol: t.colFila, cel: (r) => <span className="hora break-all text-[13px]">{r.fila_id ? (r.fila_id.length > 14 ? `${r.fila_id.slice(0, 8)}…` : r.fila_id) : '—'}</span> },
+              { clau: 'quan', titol: t.colQuan, valor: (r) => dataHora(r.quan), ordre: (r) => r.quan, cel: (r) => <span className="hora text-[13px]">{dataHora(r.quan)}</span> },
+              { clau: 'usuari', titol: t.colUsuari, valor: (r) => r.usuari_email, cel: (r) => <span className="break-all">{r.usuari_email ?? '—'}</span> },
+              { clau: 'accio', titol: t.colAccio, valor: (r) => t.accions[r.accio] ?? r.accio, cel: (r) => <Badge to={toAccio(r.accio)}>{t.accions[r.accio] ?? r.accio}</Badge> },
+              { clau: 'taula', titol: t.colTaula, valor: (r) => t.taules[r.taula] ?? r.taula, cel: (r) => t.taules[r.taula] ?? r.taula },
+              { clau: 'fila', titol: t.colFila, valor: (r) => r.fila_id, cel: (r) => <span className="hora break-all text-[13px]">{r.fila_id ? (r.fila_id.length > 14 ? `${r.fila_id.slice(0, 8)}…` : r.fila_id) : '—'}</span> },
               { clau: 'detall', titol: t.colDetall, dreta: true, cel: (r) => <Button mida="petit" variant="secundari" onClick={() => setObert(r)}>{t.veuDetall}</Button> },
             ]}
           />

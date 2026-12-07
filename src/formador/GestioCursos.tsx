@@ -93,10 +93,10 @@ export default function GestioCursos() {
           files={cursos}
           id={(c) => c.id}
           columnes={[
-            { clau: 'nom', titol: t.colNom, cel: (c) => <span className="font-semibold">{c.nom}</span> },
-            { clau: 'any', titol: t.colAny, cel: (c) => c.any_academic },
-            { clau: 'horari', titol: t.colHorari, cel: (c) => <span className="hora">{hhmm(c.hora_inici)}–{hhmm(c.hora_fi)}</span> },
-            { clau: 'estat', titol: t.colEstat, cel: (c) => <Badge to={c.actiu ? 'ok' : 'ne'}>{c.actiu ? t.estatActiu : t.estatInactiu}</Badge> },
+            { clau: 'nom', titol: t.colNom, valor: (c) => c.nom, cel: (c) => <span className="font-semibold">{c.nom}</span> },
+            { clau: 'any', titol: t.colAny, valor: (c) => c.any_academic, cel: (c) => c.any_academic },
+            { clau: 'horari', titol: t.colHorari, valor: (c) => `${hhmm(c.hora_inici)}–${hhmm(c.hora_fi)}`, cel: (c) => <span className="hora">{hhmm(c.hora_inici)}–{hhmm(c.hora_fi)}</span> },
+            { clau: 'estat', titol: t.colEstat, valor: (c) => (c.actiu ? t.estatActiu : t.estatInactiu), cel: (c) => <Badge to={c.actiu ? 'ok' : 'ne'}>{c.actiu ? t.estatActiu : t.estatInactiu}</Badge> },
             {
               clau: 'accions', titol: t.colAccions, dreta: true,
               cel: (c) => (

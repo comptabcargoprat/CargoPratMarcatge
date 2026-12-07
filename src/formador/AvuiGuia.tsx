@@ -5,7 +5,7 @@ import { Badge, Card } from '../ui'
 import { Activitat, Barres, Donut, FranjaResum, TargetaKpi } from '../ui/Grafics'
 import type { Curs } from './Cursos'
 
-// TEMA-NOU · Resum d'«Avui» segons la guia d'estil: franja de context, KPI amb sparkline,
+
 // activitat recent, quesito d'estat i barres d'entrades per hora. Tot sobre les dades de f_avui.
 type Fila = {
   alumne_id: string; nom: string; estat: 'dins' | 'sortit' | 'sense_marca'
@@ -26,13 +26,38 @@ function acumulat(hores: (string | null)[]): number[] | undefined {
   })
 }
 
-export function AvuiGuia({ llista, curs, dia, esAvui }: { llista: Fila[]; curs: Curs; dia: string; esAvui: boolean }) {
+export function AvuiResum({ llista, curs, dia, esAvui }: { llista: Fila[]; curs: Curs; dia: string; esAvui: boolean }) {
   const t = ca.formador.guia
   const dins = llista.filter((f) => f.estat === 'dins').length
   const sortits = llista.filter((f) => f.estat === 'sortit').length
   const senseMarca = llista.filter((f) => f.estat === 'sense_marca').length
   const avisos = llista.reduce((n, f) => n + f.avisos_nous, 0)
+  return (
+    <>
+      <FranjaResum
+        camps={[
+          { etiqueta: t.resumCurs, valor: curs.nom },
+          { etiqueta: t.resumAlumnes, valor: <span className="hora">{llista.length}</span> },
+          { etiqueta: t.resumHorari, valor: <span className="hora">{curs.hora_inici.slice(0, 5)} – {curs.hora_fi.slice(0, 5)}</span> },
+        ]}
+        badge={<Badge to="in">{esAvui ? ca.formador.avuiPantalla.avuiEtiqueta : formataData(dia)}</Badge>}
+      />
 
+      <div className="cp-kpi-grid">
+        <TargetaKpi etiqueta={t.kpiDins} valor={<span className="hora">{dins}</span>} nota={t.deTotal(llista.length)} to="brand" icona="assistit" valors={acumulat(llista.map((f) => f.primera_entrada))} />
+        <TargetaKpi etiqueta={t.kpiSortits} valor={<span className="hora">{sortits}</span>} nota={t.deTotal(llista.length)} to="navy" icona="sortida" valors={acumulat(llista.filter((f) => f.estat === 'sortit').map((f) => f.darrera_marca))} />
+        <TargetaKpi etiqueta={t.kpiSenseMarca} valor={<span className="hora">{senseMarca}</span>} nota={t.deTotal(llista.length)} to="gris" icona="absent" />
+        <TargetaKpi etiqueta={t.kpiAvisos} valor={<span className="hora">{avisos}</span>} nota={avisos > 0 ? t.pendents : undefined} to="orange" icona="avisos" enllac="../avisos" />
+      </div>
+    </>
+  )
+}
+
+export function AvuiGrafics({ llista }: { llista: Fila[] }) {
+  const t = ca.formador.guia
+  const dins = llista.filter((f) => f.estat === 'dins').length
+  const sortits = llista.filter((f) => f.estat === 'sortit').length
+  const senseMarca = llista.filter((f) => f.estat === 'sense_marca').length
   // Barres: primeres entrades per hora
   const hores = llista.map((f) => f.primera_entrada).filter((h): h is string => !!h).map((h) => Number(h.slice(0, 2)))
   const lo = hores.length ? Math.min(...hores) : 0
@@ -57,27 +82,11 @@ export function AvuiGuia({ llista, curs, dia, esAvui }: { llista: Fila[]; curs: 
 
   return (
     <>
-      <FranjaResum
-        camps={[
-          { etiqueta: t.resumCurs, valor: curs.nom },
-          { etiqueta: t.resumAlumnes, valor: <span className="hora">{llista.length}</span> },
-          { etiqueta: t.resumHorari, valor: <span className="hora">{curs.hora_inici.slice(0, 5)} – {curs.hora_fi.slice(0, 5)}</span> },
-        ]}
-        badge={<Badge to="in">{esAvui ? ca.formador.avuiPantalla.avuiEtiqueta : formataData(dia)}</Badge>}
-      />
-
-      <div className="cp-kpi-grid">
-        <TargetaKpi etiqueta={t.kpiDins} valor={<span className="hora">{dins}</span>} nota={t.deTotal(llista.length)} to="brand" icona="assistit" valors={acumulat(llista.map((f) => f.primera_entrada))} />
-        <TargetaKpi etiqueta={t.kpiSortits} valor={<span className="hora">{sortits}</span>} nota={t.deTotal(llista.length)} to="navy" icona="sortida" valors={acumulat(llista.filter((f) => f.estat === 'sortit').map((f) => f.darrera_marca))} />
-        <TargetaKpi etiqueta={t.kpiSenseMarca} valor={<span className="hora">{senseMarca}</span>} nota={t.deTotal(llista.length)} to="gris" icona="absent" />
-        <TargetaKpi etiqueta={t.kpiAvisos} valor={<span className="hora">{avisos}</span>} nota={avisos > 0 ? t.pendents : undefined} to="orange" icona="avisos" enllac="../avisos" />
-      </div>
-
       <div className="cp-fila-2">
         <Card className="cp-panell">
           <div className="cp-panell-cap">
             <div><h2>{t.activitat}</h2><p>{t.activitatSub}</p></div>
-            <Link to="../alumnes" className="cp-enllac-detall">{t.veureTots}</Link>
+            <Link to="../marcatges" className="cp-enllac-detall">{t.veureTots}</Link>
           </div>
           {fets.length ? <Activitat fets={fets} /> : <p className="cp-buit">{t.activitatBuida}</p>}
         </Card>

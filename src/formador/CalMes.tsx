@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react'
 import { ca } from '../i18n/ca'
 import { rpcFormador } from '../lib/api'
 import { avuiIso, dowIso, hhmm, iso, nomMes } from '../lib/dates'
-import { Badge, Button, ErrorState, Glif, Spinner } from '../ui'
-import { CLASSES_TO, presentacio, TO_TIPUS, type DiaMes, type Excepcio, type Festiu, type Periode } from './calTipus'
-
-const LLEGENDA = ['lectiu', 'festiu', 'no_lectiu', 'horari_especial', 'lectiu_extra']
+import { useMemo, type CSSProperties } from 'react'
+import { Button, ErrorState, Icona, Spinner } from '../ui'
+import { EtiquetaColor } from '../ui/EtiquetaColor'
+import { presentacio, type DiaMes, type Excepcio, type Festiu, type Periode } from './calTipus'
+import { CATEGORIES, HEX, type Categoria, type Color } from './paleta'
 
 function Horari({ d }: { d: DiaMes }) {
   return d.hora_inici ? <span className="hora text-[13px]">{hhmm(d.hora_inici)}–{hhmm(d.hora_fi)}</span> : null
@@ -32,6 +33,18 @@ export function CalMes({ cursId, versio, periodes, festius, excepcions, onDia }:
     return () => { cancelat = true }
   }, [cursId, a, m, versio, intent])
 
+  // Mostres de la llegenda: només els colors que s'usen ara al calendari visible, per categoria i sense duplicats
+  const enUs = useMemo(() => {
+    const r: Partial<Record<Categoria, Color[]>> = {}
+    for (const d of dies ?? []) {
+      const p = presentacio(d, periodes, festius, excepcions)
+      if (!p.color || !p.categoria) continue
+      const l = (r[p.categoria] ??= [])
+      if (!l.includes(p.color)) l.push(p.color)
+    }
+    return r
+  }, [dies, periodes, festius, excepcions])
+
   const mou = (n: number) => {
     const total = a * 12 + (m - 1) + n
     setDies(null)
@@ -51,9 +64,9 @@ export function CalMes({ cursId, versio, periodes, festius, excepcions, onDia }:
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Button variant="secundari" aria-label={t.mesAnterior} onClick={() => mou(-1)}><Glif nom="esquerra" glif="‹" /></Button>
+          <Button variant="secundari" aria-label={t.mesAnterior} onClick={() => mou(-1)}><Icona nom="esquerra" /></Button>
           <h2 className="min-w-44 text-center text-xl font-bold" aria-live="polite">{nomMes(a, m)}</h2>
-          <Button variant="secundari" aria-label={t.mesSeguent} onClick={() => mou(1)}><Glif nom="dreta" glif="›" /></Button>
+          <Button variant="secundari" aria-label={t.mesSeguent} onClick={() => mou(1)}><Icona nom="dreta" /></Button>
         </div>
         <Button variant="fantasma" onClick={vesAvui}>{t.iAra}</Button>
       </div>
@@ -73,14 +86,15 @@ export function CalMes({ cursId, versio, periodes, festius, excepcions, onDia }:
               {Array.from({ length: buits }, (_, i) => <div key={`b${i}`} />)}
               {dies.map((d) => {
                 const n = Number(d.dia.slice(8))
-                const { to, nom } = presentacio(d, periodes, festius, excepcions)
-                const marcat = poden(d)
+                const { color, nom } = presentacio(d, periodes, festius, excepcions)
+                const marcat = poden(d) && color !== null
                 return (
                   <button
                     key={d.dia}
                     type="button"
                     onClick={() => onDia(d.dia)}
-                    className={`min-h-24 rounded-xl border p-2 text-left ${marcat ? CLASSES_TO[to] : 'border-vora bg-elevat text-text2'} ${d.dia === avui ? 'ring-2 ring-marca' : ''}`}
+                    className={`min-h-24 rounded-xl border p-2 text-left ${marcat ? 'cp-dia' : 'border-vora bg-elevat text-text2'} ${d.dia === avui ? 'ring-2 ring-marca' : ''}`}
+                    style={marcat && color ? ({ '--col': HEX[color] } as CSSProperties) : undefined}
                   >
                     <span className="block text-[15px] font-bold">{n}</span>
                     {marcat ? (
@@ -101,7 +115,7 @@ export function CalMes({ cursId, versio, periodes, festius, excepcions, onDia }:
           {/* Mòbil: una fila per dia */}
           <ul className="grid gap-1 md:hidden">
             {dies.map((d) => {
-              const { to, nom } = presentacio(d, periodes, festius, excepcions)
+              const { color, nom } = presentacio(d, periodes, festius, excepcions)
               const n = Number(d.dia.slice(8))
               const dn = t.dies[dowIso(d.dia) - 1]
               return (
@@ -117,7 +131,7 @@ export function CalMes({ cursId, versio, periodes, festius, excepcions, onDia }:
                     </span>
                     <span className="flex items-center gap-2">
                       <Horari d={d} />
-                      <Badge to={to}>{t.tipus[d.tipus]}</Badge>
+                      {color ? <EtiquetaColor color={color}>{t.tipus[d.tipus]}</EtiquetaColor> : <span className="text-[13px] text-text2">{t.tipus[d.tipus]}</span>}
                     </span>
                   </button>
                 </li>
@@ -127,7 +141,12 @@ export function CalMes({ cursId, versio, periodes, festius, excepcions, onDia }:
           <p className="text-[13px] text-text2">{t.clicaDia}</p>
           <div className="flex flex-wrap items-center gap-2" aria-label={t.llegenda}>
             <span className="text-[13px] font-semibold text-text2">{t.llegenda}:</span>
-            {LLEGENDA.map((k) => <Badge key={k} to={TO_TIPUS[k]}>{t.tipus[k]}</Badge>)}
+            {CATEGORIES.map((c) => (
+              <span key={c} className="cp-llegenda-cat">
+                <span className="text-[13px] font-semibold">{t.categories[c]}</span>
+                {(enUs[c] ?? []).map((k) => <span key={k} className="cp-mostra-petita" style={{ '--col': HEX[k] } as CSSProperties} title={t.colors[k]} role="img" aria-label={t.colors[k]} />)}
+              </span>
+            ))}
             <span className="text-[13px] text-text2">{t.llegendaColors}</span>
           </div>
         </>
