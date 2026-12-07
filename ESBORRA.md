@@ -1,30 +1,9 @@
-# Fitxers que cal esborrar del repositori
+# ESBORRA · Fil 10
 
-Si has pujat les proves anteriors (Prova / Guia), aquests fitxers hi han quedat i ja no s'usen:
+Abans de pujar el projecte a GitHub, **esborra aquest fitxer del repositori** (si es queda, el desplegament falla perquè fa servir cadenes que ja no existeixen):
 
-- `src/tema.ts`
-- `src/tema.nou.css`
-- `src/tema.vidre.css`
-- `src/tema.guia.css`
-- `src/ui/AlternaTema.tsx`
-- `src/ui/Segments.tsx`
+- `src/formador/SenseSortida.tsx`  (substituït per `src/formador/Incidencies.tsx`)
 
-Tipografies antigues (substituïdes per Inter):
-
-- `public/fonts/jetbrains-mono-latin-400-normal.woff2`
-- `public/fonts/jetbrains-mono-latin-500-normal.woff2`
-- `public/fonts/jetbrains-mono-latin-700-normal.woff2`
-- `public/fonts/jetbrains-mono-latin-ext-400-normal.woff2`
-- `public/fonts/jetbrains-mono-latin-ext-500-normal.woff2`
-- `public/fonts/jetbrains-mono-latin-ext-700-normal.woff2`
-- `public/fonts/plus-jakarta-sans-latin-400-normal.woff2`
-- `public/fonts/plus-jakarta-sans-latin-500-normal.woff2`
-- `public/fonts/plus-jakarta-sans-latin-600-normal.woff2`
-- `public/fonts/plus-jakarta-sans-latin-700-normal.woff2`
-- `public/fonts/plus-jakarta-sans-latin-ext-400-normal.woff2`
-- `public/fonts/plus-jakarta-sans-latin-ext-500-normal.woff2`
-- `public/fonts/plus-jakarta-sans-latin-ext-600-normal.woff2`
-- `public/fonts/plus-jakarta-sans-latin-ext-700-normal.woff2`
-
-Aquest zip és **el projecte complet** (sense fitxers amagats): pots pujar-ho tot i sobreescriure.
-Després del desplegament, executa `supabase/21.PaletaCalendari.sql` al SQL Editor de Supabase.
+Ordre:
+1. SQL Editor de Supabase: `supabase/22.Incidencies.sql` i després `supabase/23.ImportaPin.sql` (en cap cas `16`).
+2. GitHub: esborrar `SenseSortida.tsx` i pujar el projecte complet.

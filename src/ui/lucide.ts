@@ -46,5 +46,7 @@ export const LUCIDE: Record<string, string> = {
   'arrow-down': '<path d="M12 5v14" /><path d="m19 12-7 7-7-7" />',
   'arrow-up-down': '<path d="m21 16-4 4-4-4" /><path d="M17 20V4" /><path d="m3 8 4-4 4 4" /><path d="M7 4v16" />',
   'list-filter': '<path d="M2 5h20" /><path d="M6 12h12" /><path d="M9 19h6" />',
+  'smartphone': '<rect width="14" height="20" x="5" y="2" rx="2" ry="2" /><path d="M12 18h.01" />',
+  'smartphone-slash': '<rect width="14" height="20" x="5" y="2" rx="2" ry="2" /><path d="M12 18h.01" /><path d="m3 3 18 18" />',
   'calendar-search': '<path d="M16 2v3" /><path d="M21 10.69V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7.25" /><path d="m22 21-1.875-1.875" /><path d="M3 9h18" /><path d="M8 2v3" /><circle cx="18" cy="17" r="3" />',
 }

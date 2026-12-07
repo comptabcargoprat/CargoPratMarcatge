@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ca } from '../i18n/ca'
 import { Icona, Logo, type NomIcona } from '../ui'
 import { iniciais } from '../ui/Grafics'
 import { posaMode, useMode } from '../mode'
 import { useAuth } from './Auth'
 import { CercaGuia } from './CercaGuia'
-import { useComptadors } from './comptadors'
+import { useComptadors, type PendentsCurs } from './comptadors'
 import { useCursos } from './Cursos'
 
 
@@ -14,7 +14,7 @@ import { useCursos } from './Cursos'
 export type ItemNav = { ruta: string; clau: string; icona: NomIcona; admin?: boolean; grup: 'operativa' | 'gestio' | 'sistema' }
 
 const GRUPS: ItemNav['grup'][] = ['operativa', 'gestio', 'sistema']
-const BARRA_INFERIOR = ['avui', 'sense-sortida', 'calendari', 'informes']
+const BARRA_INFERIOR = ['avui', 'incidencies', 'calendari', 'informes']
 
 function CommutaMode() {
   const t = ca.formador.guia
@@ -44,6 +44,37 @@ function SelectorCursGuia() {
         {cursos.map((c) => <option key={c.id} value={c.id}>{c.nom}{c.actiu ? '' : ' (inactiu)'}</option>)}
       </select>
     </label>
+  )
+}
+
+/** Bàner sota la capçalera: avisos i incidències pendents als altres cursos, amb enllaç directe. Es pot amagar fins que canviï. */
+function AvisAltresCursos({ altres }: { altres: PendentsCurs[] }) {
+  const t = ca.formador.guia
+  const { cursos, setCursId } = useCursos()
+  const navega = useNavigate()
+  const signatura = altres.map((x) => `${x.cursId}:${x.avisos}:${x.incidencies}`).join('|')
+  const [amagat, setAmagat] = useState(() => { try { return sessionStorage.getItem('cpm.altres.amagat') === signatura } catch { return false } })
+  useEffect(() => { try { setAmagat(sessionStorage.getItem('cpm.altres.amagat') === signatura) } catch { setAmagat(false) } }, [signatura])
+  if (altres.length === 0 || amagat) return null
+  const nom = (id: string) => cursos.find((c) => c.id === id)?.nom ?? t.altresSenseCurs
+  const va = (cursId: string, ruta: string) => { setCursId(cursId); navega(`/formador/${ruta}`) }
+  const amaga = () => { setAmagat(true); try { sessionStorage.setItem('cpm.altres.amagat', signatura) } catch { /* no es recorda */ } }
+  return (
+    <div className="cp-altres no-imprimir" role="status" aria-label={t.altresEtiqueta}>
+      <Icona nom="alerta" className="h-4 w-4 shrink-0" />
+      <p>
+        <strong>{t.altresTitol}</strong>{' '}
+        {altres.map((x, k) => (
+          <span key={x.cursId} className="cp-altres-curs">
+            {k > 0 ? ' · ' : ''}{nom(x.cursId)}:{' '}
+            {x.avisos > 0 ? <button type="button" onClick={() => va(x.cursId, 'avisos')}>{t.altresAvisos(x.avisos)}</button> : null}
+            {x.avisos > 0 && x.incidencies > 0 ? ', ' : ''}
+            {x.incidencies > 0 ? <button type="button" onClick={() => va(x.cursId, 'incidencies')}>{t.altresIncid(x.incidencies)}</button> : null}
+          </span>
+        ))}
+      </p>
+      <button type="button" className="cp-altres-tanca" aria-label={t.altresAmaga} title={t.altresAmaga} onClick={amaga}><Icona nom="tanca" className="h-4 w-4" /></button>
+    </div>
   )
 }
 
@@ -93,7 +124,8 @@ export function ShellGuia({ items, desti, seccio, children }: {
 }) {
   const t = ca.formador
   const { pathname } = useLocation()
-  const comptadors = useComptadors()
+  const { cursId } = useCursos()
+  const comptadors = useComptadors(cursId)
   const [rail, setRail] = useState(() => { try { return localStorage.getItem('cpm.guia.rail') === '1' } catch { return false } })
   const [calaix, setCalaix] = useState(false)
   const canviaRail = () => { const n = !rail; setRail(n); try { localStorage.setItem('cpm.guia.rail', n ? '1' : '0') } catch { /* no es recorda */ } }
@@ -109,7 +141,7 @@ export function ShellGuia({ items, desti, seccio, children }: {
   const titol = actual ? t.nav[actual.clau] : t.guia.arrel
   const compta = (ruta: string): { n: number | null; to: 'gris' | 'orange' | 'blau' } =>
     ruta === 'alumnes' ? { n: comptadors.alumnes, to: 'gris' }
-      : ruta === 'sense-sortida' ? { n: comptadors.senseSortida, to: 'orange' }
+      : ruta === 'incidencies' ? { n: comptadors.incidencies, to: 'orange' }
         : ruta === 'avisos' ? { n: comptadors.avisos, to: 'blau' }
           : { n: null, to: 'gris' }
   const pantalles = items.map((i) => ({ ruta: i.ruta, text: t.nav[i.clau], icona: i.icona }))
@@ -165,14 +197,15 @@ export function ShellGuia({ items, desti, seccio, children }: {
           <CercaGuia pantalles={pantalles} desti={desti} />
           <div className="cp-accions">
             <SelectorCursGuia />
-            <Link to="/formador/avisos" className="cp-icona-boto" aria-label={comptadors.avisos ? t.guia.campanaNous(comptadors.avisos) : t.guia.campana}>
+            <Link to="/formador/avisos" className="cp-icona-boto" aria-label={comptadors.avisosGlobals ? t.guia.campanaNous(comptadors.avisosGlobals) : t.guia.campana}>
               <Icona nom="avisos" className="h-[18px] w-[18px]" />
-              {comptadors.avisos ? <span className="cp-punt-alerta" /> : null}
+              {comptadors.avisosGlobals ? <span className="cp-punt-alerta" /> : null}
             </Link>
             <span className="cp-mode-mobil"><CommutaMode /></span>
             <MenuUsuari />
           </div>
         </header>
+        <AvisAltresCursos altres={comptadors.altres} />
         <main key={seccio} data-ui="main" className="cp-contingut">{children}</main>
       </div>
 

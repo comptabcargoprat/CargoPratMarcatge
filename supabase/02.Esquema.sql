@@ -1428,10 +1428,28 @@ end $$;
 
 -- 7.3 Alumnes
 drop function if exists public.f_alumnes_importar(uuid, text);
+-- Importar alumnes (DEC-131): cada línia és «Nom» o «Nom - número XXXXXXX». Del número es descarten les lletres i
+-- els PIN són les 4 últimes xifres (38798779R → 8779). El número complet no es desa mai.
+create or replace function interna.separa_linia(p_linia text)
+returns table (nom text, pin text, pin_invalid boolean)
+language sql immutable set search_path = pg_temp as $$
+  with n as (select btrim(regexp_replace(coalesce(p_linia, ''), '\s+', ' ', 'g')) as l),
+  m as (select l, regexp_match(l, '^(.*?)(?:\s+[-–—]\s*|\s*[-–—]\s+)(.*)$') as r from n),
+  p as (
+    select case when r is not null and r[2] ~ '\d' then btrim(r[1]) else l end as nom,
+           case when r is not null and r[2] ~ '\d' then regexp_replace(r[2], '\D', '', 'g') end as xifres
+      from m)
+  select p.nom,
+         case when char_length(p.xifres) >= 4 then right(p.xifres, 4) end,
+         p.xifres is not null and char_length(p.xifres) < 4
+    from p
+$$;
+
 create or replace function public.f_alumnes_importar(p_curs uuid, p_text text, p_data_inici date) returns jsonb
 language plpgsql volatile security definer set search_path = public, interna, extensions, pg_temp as $$
 declare
-  v_l text; v_nom text; v_alias text; v_pin text; v_id uuid; v_num int; v_n int := 0; k int;
+  v_l text; v_nom text; v_alias text; v_pin text; v_pin_num text; v_bad boolean; v_origen text;
+  v_id uuid; v_num int; v_n int := 0; k int;
   v_ok jsonb := '[]'::jsonb; v_ko jsonb := '[]'::jsonb;
 begin
   perform interna.exigeix_formador();
@@ -1445,8 +1463,12 @@ begin
   end if;
   for v_l in select regexp_split_to_table(coalesce(p_text, ''), E'\r?\n') loop
     v_n := v_n + 1;
-    v_nom := btrim(regexp_replace(v_l, '\s+', ' ', 'g'));
-    continue when v_nom = '';
+    continue when btrim(v_l) = '';
+    select s.nom, s.pin, s.pin_invalid into v_nom, v_pin_num, v_bad from interna.separa_linia(v_l) s;
+    if v_bad then
+      v_ko := v_ko || jsonb_build_object('linia', v_n, 'nom', btrim(regexp_replace(v_l, '\s+', ' ', 'g')), 'motiu', 'El número ha de tenir almenys 4 xifres.');
+      continue;
+    end if;
     if char_length(v_nom) < 2 or char_length(v_nom) > 120 then
       v_ko := v_ko || jsonb_build_object('linia', v_n, 'nom', v_nom, 'motiu', 'Nom massa curt o massa llarg.');
       continue;
@@ -1455,14 +1477,22 @@ begin
     insert into public.alumnes (curs_id, nom, alias_login, data_inici)
     values (p_curs, v_nom, v_alias, case when p_curs is null then null else p_data_inici end)
     returning id, num into v_id, v_num;
-    k := 0;
-    loop
-      v_pin := interna.nou_pin();
-      k := k + 1;
-      exit when interna.pin_lliure(v_id, v_pin) or k > 200;
-    end loop;
+    -- PIN: les 4 últimes xifres del número si n'hi ha i no xoca amb un homònim; si no, aleatori
+    v_pin := null; v_origen := 'aleatori';
+    if v_pin_num is not null then
+      if interna.pin_lliure(v_id, v_pin_num) then v_pin := v_pin_num; v_origen := 'numero';
+      else v_origen := 'aleatori_conflicte'; end if;
+    end if;
+    if v_pin is null then
+      k := 0;
+      loop
+        v_pin := interna.nou_pin();
+        k := k + 1;
+        exit when interna.pin_lliure(v_id, v_pin) or k > 200;
+      end loop;
+    end if;
     perform interna.pin_desa(v_id, v_pin);
-    v_ok := v_ok || jsonb_build_object('id', v_id, 'num', v_num, 'nom', v_nom, 'pin', v_pin);
+    v_ok := v_ok || jsonb_build_object('id', v_id, 'num', v_num, 'nom', v_nom, 'pin', v_pin, 'pin_origen', v_origen);
   end loop;
   return jsonb_build_object('creats', v_ok, 'rebutjats', v_ko);
 end $$;
@@ -1474,8 +1504,8 @@ declare r jsonb;
 begin
   perform interna.exigeix_formador();
   with l as (
-    select btrim(regexp_replace(t, '\s+', ' ', 'g')) as nom
-      from regexp_split_to_table(coalesce(p_text, ''), E'\r?\n') t
+    select s.nom
+      from regexp_split_to_table(coalesce(p_text, ''), E'\r?\n') t, lateral interna.separa_linia(t) s
   ), n as (
     select nom, interna.normalitza(nom) as alias,
            count(*) over (partition by interna.normalitza(nom)) as rep,
@@ -1703,6 +1733,39 @@ begin
                     where s.alumne_id = f.alumne_id and s.dia = f.dia and not s.anulat
                       and s.tipus = 'SORTIDA' and s.moment > f.moment)
   order by f.dia desc, a.nom;
+end $$;
+
+-- Incidències de marcatge (DEC-130): sense sortida + avís d'oblit sense cap marca
+create or replace function public.f_incidencies(p_curs uuid default null)
+returns table (tipus text, alumne_id uuid, nom text, curs_id uuid, dia date, hora_entrada text,
+               fitxatge_id bigint, avis_id uuid, avis_categoria text, avis_marca text, avis_hora text)
+language plpgsql stable security definer set search_path = public, interna, pg_temp as $$
+#variable_conflict use_column
+declare v_avui date := interna.dia_madrid(interna.ara());
+begin
+  perform interna.exigeix_formador();
+  return query
+  select * from (
+    select 'sense_sortida'::text as tipus, a.id as alumne_id, a.nom, a.curs_id, f.dia,
+           to_char(f.moment at time zone 'Europe/Madrid', 'HH24:MI') as hora_entrada,
+           f.id as fitxatge_id, null::uuid as avis_id, null::text as avis_categoria,
+           null::text as avis_marca, null::text as avis_hora
+    from public.fitxatges f join public.alumnes a on a.id = f.alumne_id
+    where f.tipus = 'ENTRADA' and not f.anulat and f.dia < v_avui
+      and (p_curs is null or a.curs_id = p_curs)
+      and not exists (select 1 from public.fitxatges s
+                      where s.alumne_id = f.alumne_id and s.dia = f.dia and not s.anulat
+                        and s.tipus = 'SORTIDA' and s.moment > f.moment)
+    union all
+    select 'sense_marcatge', a.id, a.nom, a.curs_id, v.data, null::text, null::bigint,
+           v.id, v.categoria, v.marca_indicada, to_char(v.hora_indicada, 'HH24:MI')
+    from public.avisos v join public.alumnes a on a.id = v.alumne_id
+    where v.estat = 'nou' and v.categoria = 'oblit_marcatge' and v.data < v_avui
+      and (p_curs is null or a.curs_id = p_curs)
+      and not exists (select 1 from public.fitxatges m
+                      where m.alumne_id = v.alumne_id and m.dia = v.data and not m.anulat)
+  ) x
+  order by x.dia desc, x.nom, x.tipus;
 end $$;
 
 create or replace function public.f_resum_alumne(p_alumne uuid, p_des date default null, p_fins date default null)

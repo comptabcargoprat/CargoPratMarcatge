@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, Navigate, useParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { ca } from '../i18n/ca'
 import { rpcFormador } from '../lib/api'
 import { avuiIso, dataCurta, hhmm, momentMadrid } from '../lib/dates'
@@ -8,6 +8,7 @@ import { supabase } from '../lib/supabase'
 import { Badge, Button, Card, CampData, DataTable, Empty, ErrorState, Field, Icona, Modal, Select, Spinner, Stat, Tabs, useToast } from '../ui'
 import type { To } from '../ui/Badge'
 import { useAuth } from './Auth'
+import { AccionsAlumne } from './AlumneForms'
 import { COLS_EXCEPCIO, COLS_FESTIU, COLS_PERIODE, missatge, type Excepcio, type Festiu, type Periode } from './calTipus'
 import { FitxaGuia } from './GraficsGuia'
 import { useCursos } from './Cursos'
@@ -74,6 +75,7 @@ function estatDia(d: Dia): { to: To; text: string } {
 /** F3 · Fitxa de l'alumne: resum, calendari amb correccions, avisos i dispositius. */
 export default function FitxaAlumne() {
   const { id = '' } = useParams()
+  const navega = useNavigate()
   const { esAdmin } = useAuth()
   const { cursos } = useCursos()
   const avisa = useToast()
@@ -310,6 +312,7 @@ export default function FitxaAlumne() {
         <span className="hora text-text2">#{alumne.num}</span>
         {alumne.estat === 'baixa' ? <Badge to="ne">{t.baixa}{alumne.sense_acces ? ` · ${t.senseAcces}` : ''}</Badge> : <Badge to="ok">{t.actiu}</Badge>}
       </div>
+      <AccionsAlumne a={alumne} onCanvi={() => void refresca()} onEliminat={() => navega('/formador/alumnes', { replace: true })} />
       <p className="text-text2">
         {curs ? `${t.curs}: ${curs.nom}` : t.senseCurs}
         {alumne.data_inici ? ` · ${t.inici}: ${dataCurta(alumne.data_inici)}` : ''}

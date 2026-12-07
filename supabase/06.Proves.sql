@@ -222,6 +222,25 @@ begin
   assert r->>'codi' = 'QR_CADUCAT', 'QR'; raise notice 'OK QR1';
 end $$;
 
+-- IMP1-7 (DEC-131): «Nom - número XXXXXXX» → PIN = 4 últimes xifres
+do $$
+declare r jsonb; c uuid := (select curs from fx);
+begin
+  r := public.f_alumnes_importar(c, E'Ona Prova Pin - número 38798779R\nLluc Prova-Pin - num: 12.345.678-Z\nMarta Només Nom\nJan Curt - número 12A\nAna Maria Prova - 00001234', date '2026-09-01');
+  assert jsonb_array_length(r->'creats') = 4 and jsonb_array_length(r->'rebutjats') = 1, 'IMP1 ' || r::text;
+  assert r->'creats'->0->>'pin' = '8779' and r->'creats'->0->>'pin_origen' = 'numero' and r->'creats'->0->>'nom' = 'Ona Prova Pin', 'IMP2 ' || r::text;
+  assert r->'creats'->1->>'pin' = '5678' and r->'creats'->1->>'nom' = 'Lluc Prova-Pin', 'IMP3 guió dins del nom i lletres ignorades ' || r::text;
+  assert r->'creats'->2->>'pin_origen' = 'aleatori' and (r->'creats'->2->>'pin') ~ '^\d{4}$' and r->'creats'->2->>'nom' = 'Marta Només Nom', 'IMP4 només nom ' || r::text;
+  assert r->'rebutjats'->0->>'nom' = 'Jan Curt - número 12A', 'IMP5 menys de 4 xifres ' || r::text;
+  assert r->'creats'->3->>'pin' = '1234', 'IMP6 zeros inicials ' || r::text;
+  -- l'alumne entra amb el PIN derivat (hash) i el número no es desa enlloc
+  assert exists (select 1 from public.alumne_pin p where p.alumne_id = (r->'creats'->0->>'id')::uuid and p.pin_hash = extensions.crypt('8779', p.pin_hash)), 'IMP7 hash';
+  assert not exists (select 1 from public.alumnes where nom ~ '\d'), 'IMP7 cap nom amb números';
+  -- duplicats: ignora la part del número
+  assert jsonb_array_length(public.f_alumnes_duplicats(E'Ona Prova Pin - número 11112222')) = 1, 'IMP7 duplicats per nom';
+  raise notice 'OK IMP1-7';
+end $$;
+
 -- TS12: la importació NO rebutja homònims (16.AlumnesIndependents.sql)
 do $$
 declare r jsonb;
@@ -596,6 +615,24 @@ declare t jsonb; r record;
 begin
   -- Llistes del formador
   assert (select count(*) from public.f_sense_sortida((select curs from fx))) >= 1, 'LLISTA sense sortida';
+  -- Incidències de marcatge (DEC-130)
+  assert (select count(*) from public.f_incidencies((select curs from fx)) where tipus = 'sense_sortida') =
+         (select count(*) from public.f_sense_sortida((select curs from fx))), 'INC1 sense_sortida coincideix amb f_sense_sortida';
+  declare b uuid := (select id from public.alumnes where nom = 'Carla Soler'); v_av2 uuid; v_n int;
+  begin
+    insert into public.avisos (alumne_id, data, categoria) values (b, '2026-11-19', 'oblit_marcatge') returning id into v_av2;
+    assert (select count(*) from public.f_incidencies((select curs from fx)) where tipus = 'sense_marcatge' and avis_id = v_av2) = 1, 'INC2 avís d''oblit sense marques';
+    perform public.f_fitxatge_crear(b, 'ENTRADA', '2026-11-19 08:00+01', 'Oblit de marcatge de l''alumne', v_av2);
+    assert (select count(*) from public.f_incidencies((select curs from fx)) where tipus = 'sense_marcatge' and avis_id = v_av2) = 0, 'INC3 amb marca ja no és sense_marcatge';
+    assert (select count(*) from public.f_incidencies((select curs from fx)) where tipus = 'sense_sortida' and alumne_id = b and dia = '2026-11-19') = 1, 'INC4 la marca nova queda sense sortida';
+    perform public.f_fitxatge_crear(b, 'SORTIDA', '2026-11-19 14:00+01', 'Oblit de marcatge de l''alumne', v_av2);
+    assert (select count(*) from public.f_incidencies((select curs from fx)) where alumne_id = b and dia = '2026-11-19') = 0, 'INC5 resolt del tot';
+    update public.avisos set estat = 'revisat' where id = v_av2;
+    insert into public.avisos (alumne_id, data, categoria) values (b, '2026-11-18', 'oblit_marcatge') returning id into v_av2;
+    update public.avisos set estat = 'revisat' where id = v_av2;
+    assert (select count(*) from public.f_incidencies((select curs from fx)) where avis_id = v_av2) = 0, 'INC6 un avís revisat no és incidència';
+    raise notice 'OK INC1-6';
+  end;
   assert (select count(*) from public.f_avui((select curs from fx))) >= 5, 'LLISTA avui';
   t := public.f_resum_alumne((select id from public.alumnes where nom = 'Hora Prova'), '2026-11-01', '2026-11-30');
   assert jsonb_typeof(t->'dies') = 'array' and (t->'totals'->>'dies_lectius')::int > 0, 'f_resum_alumne';

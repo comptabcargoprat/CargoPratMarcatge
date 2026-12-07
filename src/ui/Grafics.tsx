@@ -220,6 +220,12 @@ export function Donut({ parts, centre, subtitol, resum }: { parts: Part[]; centr
   )
 }
 
+/** Mida (px) del text «valor/total» perquè càpiga dins l'anell (diàmetre interior ≈ 88 px) encara que tingui 4 xifres o més. */
+export function midaCentre(valor: number, total: number): number {
+  const caracters = String(valor).length + String(total).length + 1
+  return Math.max(11, Math.min(24, Math.floor(88 / (caracters * 0.6))))
+}
+
 /* ---------- Targeta d'anell de progrés ---------- */
 export function Anell({ titol, valor, total, to, indicadors, enllac }: {
   titol: string; valor: number; total: number; to: To
@@ -238,7 +244,7 @@ export function Anell({ titol, valor, total, to, indicadors, enllac }: {
           <circle cx="66" cy="66" r={R} fill="none" className={`cp-stroke-${to} cp-arc`} strokeWidth="11" strokeLinecap="round"
             strokeDasharray={`${f * C} ${C}`} transform="rotate(-90 66 66)" />
         </svg>
-        <div className="cp-donut-centre"><strong>{valor}<em>/{total}</em></strong></div>
+        <div className="cp-donut-centre"><strong style={{ fontSize: `${midaCentre(valor, total)}px` }}>{valor}<em>/{total}</em></strong></div>
       </div>
       <ul className="cp-indicadors">
         {indicadors.map((i) => <li key={i.text}><span className={`cp-punt cp-bg-${i.to}`} />{i.text}</li>)}

@@ -93,7 +93,7 @@ export default function Avui() {
       {pendents > 0 ? (
         <Card className="flex flex-wrap items-center justify-between gap-3 border-er-vora bg-er-bg">
           <Badge to="er">{t.senseSortidaAvis(pendents, entradesPendents)}</Badge>
-          <Link to="../sense-sortida" className="font-semibold underline">{t.senseSortidaVes}</Link>
+          <Link to="../incidencies" className="font-semibold underline">{t.senseSortidaVes}</Link>
         </Card>
       ) : null}
 
@@ -136,7 +136,7 @@ export default function Avui() {
             {
               clau: 'ss', titol: t.colSenseSortida, dreta: true, valor: (f) => f.sense_sortida_pendents,
               cel: (f) => f.sense_sortida_pendents > 0
-                ? <Link to={`/formador/sense-sortida?alumne=${f.alumne_id}`} aria-label={`${t.senseSortidaTitle}: ${f.nom}`} title={t.senseSortidaTitle}><Badge to="er">{f.sense_sortida_pendents}</Badge></Link>
+                ? <Link to={`/formador/incidencies?alumne=${f.alumne_id}`} aria-label={`${t.senseSortidaTitle}: ${f.nom}`} title={t.senseSortidaTitle}><Badge to="er">{f.sense_sortida_pendents}</Badge></Link>
                 : <span className="text-text2">—</span>,
             },
           ]}

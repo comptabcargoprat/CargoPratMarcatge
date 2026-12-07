@@ -501,3 +501,23 @@ input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-dat
 html[data-mode="fosc"] .cp-iso, html[data-mode="fosc"] .cp-emblema { background: rgba(255, 255, 255, 0.94); }
 .cp-avatar { letter-spacing: 0; }
 .cp-avatar-s { width: 30px; height: 30px; font-size: 0.625rem; }
+
+/* Bàner d'avisos i incidències pendents a altres cursos (DEC-132) */
+.cp-altres { display: flex; align-items: center; gap: 10px; padding: 8px 28px; background: var(--bg-surface-subtle); border-bottom: 1px solid var(--border-subtle); font-size: 0.8125rem; color: var(--text-secondary); }
+.cp-altres p { flex: 1; min-width: 0; }
+.cp-altres strong { color: var(--text-primary); font-weight: 600; }
+.cp-altres-curs button { font-weight: 600; color: var(--cp-accent, var(--text-primary)); text-decoration: underline; background: none; border: 0; padding: 0; cursor: pointer; font: inherit; font-weight: 600; }
+.cp-altres-tanca { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: none; border: 0; color: var(--text-muted); cursor: pointer; }
+.cp-altres-tanca:hover { background: var(--bg-surface); color: var(--text-primary); }
+@media (max-width: 900px) { .cp-altres { padding: 8px 14px; } }
+
+/* Icones d'estat de la taula d'alumnes (DEC-133): de color si es dona el cas, grises si no */
+.cp-ie { position: relative; display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; border: 1px solid transparent; }
+.cp-ie[data-to='ok'] { color: var(--t-ok-fg); background: var(--t-ok-bg); border-color: var(--t-ok-vora); }
+.cp-ie[data-to='er'] { color: var(--t-er-fg); background: var(--t-er-bg); border-color: var(--t-er-vora); }
+.cp-ie[data-to='in'] { color: var(--t-in-fg); background: var(--t-in-bg); border-color: var(--t-in-vora); }
+.cp-ie[data-to='av'] { color: var(--t-pe-fg); background: var(--t-pe-bg); border-color: var(--t-pe-vora); }
+.cp-ie[data-to='ne'], .cp-ie[data-to='off'] { color: var(--text-muted); background: transparent; border-color: var(--border-subtle); opacity: 0.55; }
+.cp-ie[data-to='off'] { border-style: dashed; }
+.cp-ie-n { position: absolute; top: -6px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--cp-orange); color: #fff; font-size: 0.6875rem; font-weight: 700; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
+.cp-ie[data-to='in'] .cp-ie-n { background: var(--cp-accent); }
