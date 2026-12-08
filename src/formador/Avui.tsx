@@ -106,7 +106,7 @@ export default function Avui() {
       {llista.length === 0 ? (
         <Empty titol={t.buit} text={t.buitText} />
       ) : (
-        <DataTable
+        <DataTable imprimible={{ titol: ca.impressio.titols.avui }}
           files={llista} id={(f) => f.alumne_id} etiqueta={t.titol}
           columnes={[
             { clau: 'nom', titol: t.colNom, valor: (f) => f.nom, cel: (f) => <Link to={`/formador/alumnes/${f.alumne_id}`} className="font-semibold text-enllac underline">{f.nom}</Link> },

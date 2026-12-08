@@ -127,7 +127,7 @@ export default function Alumnes() {
         <Empty titol={t.sensePerFiltre} />
       ) : (
         <>
-          <DataTable
+          <DataTable imprimible={{ titol: ca.impressio.titols.alumnes }}
             files={visibles}
             id={(a) => a.id}
             columnes={[
@@ -353,7 +353,7 @@ function Resultats({ r, onTanca }: { r: Resultat; onTanca: () => void }) {
         {r.creats.length > 0 ? (
           <>
             <Button variant="secundari" onClick={() => void copia()}>{t.resCopia}</Button>
-            <Button variant="secundari" onClick={imprimeixZona}>{t.resImprimeix}</Button>
+            <Button variant="secundari" onClick={() => imprimeixZona()}>{t.resImprimeix}</Button>
           </>
         ) : null}
         <Button onClick={onTanca}>{t.resTanca}</Button>

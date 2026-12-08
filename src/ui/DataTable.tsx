@@ -3,6 +3,7 @@ import { ca } from '../i18n/ca'
 import { Button } from './Button'
 import { Icona } from './Icona'
 import { Modal } from './Modal'
+import { MotorImpressio, type DadesImp } from './Impressio'
 
 /**
  * `valor`  = text que es mostra (cerca i valors del filtre).
@@ -104,13 +105,17 @@ function MenuColumna({ titol, ordre, onOrdre, valors, triats, onFiltre, ancora, 
 }
 
 /** Taula a escriptori, targetes a mòbil. Cada taula té cerca pròpia i, a cada columna, ordre i filtre per valors (com a Excel). */
-export function DataTable<T>({ columnes, files, id, cerca = true, etiqueta }: { columnes: Columna<T>[]; files: T[]; id: (f: T) => string; cerca?: boolean; etiqueta?: string }) {
+/** `imprimible`: afegeix el botó «Imprimeix», que imprimeix exactament el que es veu (cerca, filtres i ordre inclosos). */
+export type Imprimible = { titol: string; subtitol?: string; confidencial?: boolean }
+
+export function DataTable<T>({ columnes, files, id, cerca = true, etiqueta, imprimible, accionsBarra }: { columnes: Columna<T>[]; files: T[]; id: (f: T) => string; cerca?: boolean; etiqueta?: string; imprimible?: Imprimible; accionsBarra?: (visibles: T[]) => ReactNode }) {
   const idCerca = useId()
   const [q, setQ] = useState('')
   const [ordre, setOrdre] = useState<Ordre>(null)
   const [filtres, setFiltres] = useState<Record<string, Set<string> | undefined>>({})
   const [menu, setMenu] = useState<{ clau: string; rect: DOMRect } | null>(null)
   const [filtresMobil, setFiltresMobil] = useState(false)
+  const [imp, setImp] = useState<DadesImp | null>(null)
 
   const filtrables = columnes.filter((c) => c.valor)
 
@@ -155,6 +160,29 @@ export function DataTable<T>({ columnes, files, id, cerca = true, etiqueta }: { 
   const netejaTot = () => { setQ(''); setFiltres({}); setOrdre(null) }
   const posaFiltre = (clau: string, s: Set<string> | undefined) => setFiltres((p) => ({ ...p, [clau]: s }))
 
+  const obreImpressio = () => {
+    if (!imprimible) return
+    const cols = filtrables
+    const parts: string[] = []
+    if (q.trim()) parts.push(ca.impressio.cercaText(q.trim()))
+    for (const c of cols) {
+      const sel = filtres[c.clau]
+      if (!sel) continue
+      const v = [...sel].map((x) => (x === BUIT ? ca.taula.buit : x))
+      parts.push(`${c.titol} = ${v.slice(0, 3).join(', ')}${v.length > 3 ? ` ${ca.impressio.mes(v.length - 3)}` : ''}`)
+    }
+    const colOrdre = ordre ? columnes.find((c) => c.clau === ordre.clau) : null
+    if (colOrdre && ordre) parts.push(ca.impressio.ordenat(colOrdre.titol, ordre.dir))
+    const subFiltres = parts.length ? ca.impressio.filtres(parts.join(' · ')) : ''
+    setImp({
+      titol: imprimible.titol,
+      subtitol: [imprimible.subtitol, subFiltres].filter(Boolean).join(' · '),
+      confidencial: imprimible.confidencial,
+      columnes: cols.map((c) => ({ clau: c.clau, titol: c.titol, dreta: c.dreta })),
+      files: visibles.map((f) => cols.map((c) => { const v = c.valor?.(f); return v === null || v === undefined ? '' : String(v) })),
+    })
+  }
+
   const barra = (
     <div className="no-imprimir flex flex-wrap items-center gap-2" data-ui="barra-taula">
       {cerca ? (
@@ -165,6 +193,8 @@ export function DataTable<T>({ columnes, files, id, cerca = true, etiqueta }: { 
       ) : null}
       <span className="text-[13px] text-text2" aria-live="polite">{visibles.length === files.length ? ca.taula.files(files.length) : ca.taula.filesDe(visibles.length, files.length)}</span>
       {q || nFiltres > 0 || ordre ? <button type="button" onClick={netejaTot} className="text-[13px] font-semibold text-enllac">{ca.taula.netejaTot}</button> : null}
+      {imprimible ? <Button variant="secundari" mida="petit" disabled={visibles.length === 0 || filtrables.length === 0} onClick={obreImpressio}><Icona nom="imprimeix" className="mr-1.5 h-4 w-4" />{ca.taula.imprimeix}</Button> : null}
+      {accionsBarra ? accionsBarra(visibles) : null}
       <span className="ml-auto flex items-center gap-2 md:hidden">
         <select aria-label={ca.taula.ordenaPer} className="camp-select compacte min-h-9 rounded-xl border border-vora bg-fons text-[13px]" value={ordre ? `${ordre.clau}|${ordre.dir}` : ''}
           onChange={(e) => { const [c, d] = e.target.value.split('|'); setOrdre(c ? { clau: c, dir: d as 'asc' | 'desc' } : null) }}>
@@ -244,6 +274,8 @@ export function DataTable<T>({ columnes, files, id, cerca = true, etiqueta }: { 
           />
         )
       })() : null}
+
+      {imp ? <MotorImpressio dades={imp} onTanca={() => setImp(null)} /> : null}
 
       {filtresMobil ? (
         <Modal obert titol={ca.taula.filtres} onTanca={() => setFiltresMobil(false)}>

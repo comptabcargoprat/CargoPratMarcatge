@@ -16,7 +16,7 @@ const TOTES = ''
 const dataHora = (iso: string) =>
   new Intl.DateTimeFormat('ca-ES', { timeZone: 'Europe/Madrid', dateStyle: 'short', timeStyle: 'medium' }).format(new Date(iso))
 const valor = (v: unknown) => (v === null || v === undefined || v === '' ? t.buit : typeof v === 'object' ? JSON.stringify(v) : String(v))
-const toAccio = (a: string): To => (a === 'DELETE' ? 'er' : a === 'INSERT' ? 'ok' : a.startsWith('PIN') ? 'pe' : 'in')
+const toAccio = (a: string): To => (a === 'DELETE' ? 'er' : a === 'INSERT' ? 'ok' : a.startsWith('PIN') || a === 'INFORME_PIN' ? 'pe' : 'in')
 
 /** Interval de dies (hora de Madrid) → límits ISO per filtrar una columna timestamptz. */
 function limits(des: string, fins: string) {
@@ -135,7 +135,7 @@ function Registre() {
       {files && files.length === 0 ? <Empty titol={t.cap} text={t.capText} /> : null}
       {files && files.length > 0 ? (
         <>
-          <DataTable
+          <DataTable imprimible={{ titol: ca.impressio.titols.auditoria }}
             files={files}
             id={(r) => String(r.id)}
             columnes={[
@@ -227,7 +227,7 @@ function Dispositius() {
       {files && files.length === 0 ? <Empty titol={ca.fitxa.capEvent} /> : null}
       {files && files.length > 0 ? (
         <>
-          <DataTable
+          <DataTable imprimible={{ titol: ca.impressio.titols.auditoriaDispositius }}
             files={files}
             id={(e) => String(e.id)}
             columnes={[

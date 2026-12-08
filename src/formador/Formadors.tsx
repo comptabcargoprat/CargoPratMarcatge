@@ -149,7 +149,7 @@ export default function Formadors() {
       {!llista && !error ? <Spinner etiqueta={ca.comu.carregant} /> : null}
       {llista && llista.length === 0 ? <Empty titol={t.cap} /> : null}
       {llista && llista.length > 0 ? (
-        <DataTable
+        <DataTable imprimible={{ titol: ca.impressio.titols.formadors }}
           files={llista}
           id={(f) => f.id}
           columnes={[

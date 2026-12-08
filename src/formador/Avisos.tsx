@@ -221,7 +221,7 @@ export default function Avisos() {
       {avisos && avisos.length === 0 ? <Empty titol={t.cap} text={t.capText} /> : null}
       {avisos && avisos.length > 0 ? (
         <>
-          <DataTable
+          <DataTable imprimible={{ titol: ca.impressio.titols.avisos }}
             files={avisos}
             id={(a) => a.id}
             columnes={[

@@ -36,7 +36,7 @@ export function CalFestius({ cursId, festius, onNou, onEdita, onCanvi }: {
       {festius.length === 0 ? (
         <Empty titol={t.festBuit} text={t.festBuitText} accio={<Button onClick={onNou}>{t.nouFestiu}</Button>} />
       ) : (
-        <DataTable
+        <DataTable imprimible={{ titol: ca.impressio.titols.festius }}
           files={festius}
           id={(f) => f.data}
           columnes={[
@@ -88,7 +88,7 @@ export function CalExcepcions({ cursId, excepcions, onNou, onEdita, onCanvi }: {
       {excepcions.length === 0 ? (
         <Empty titol={t.excBuit} text={t.excBuitText} accio={<Button onClick={onNou}>{t.novaExcepcio}</Button>} />
       ) : (
-        <DataTable
+        <DataTable imprimible={{ titol: ca.impressio.titols.excepcions }}
           files={excepcions}
           id={(x) => x.data}
           columnes={[

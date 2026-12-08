@@ -89,7 +89,7 @@ export default function GestioCursos() {
       {cursos.length === 0 ? (
         <Empty titol={t.buit} text={t.buitText} accio={<Button onClick={() => obre()}>{t.nou}</Button>} />
       ) : (
-        <DataTable
+        <DataTable imprimible={{ titol: ca.impressio.titols.cursos }}
           files={cursos}
           id={(c) => c.id}
           columnes={[

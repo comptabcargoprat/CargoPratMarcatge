@@ -483,7 +483,7 @@ export default function FitxaAlumne() {
           {disps.some((d) => d.estat === 'actiu') && !pot ? <p className="text-[13px] text-text2">{t.nomesAdmin}</p> : null}
           <h2 className="text-lg font-bold">{t.historialDisp}</h2>
           {events.length === 0 ? <Empty titol={t.capEvent} /> : (
-            <DataTable
+            <DataTable imprimible={{ titol: ca.impressio.titols.fitxaDispositius }}
               files={events}
               id={(e) => String(e.id)}
               columnes={[

@@ -436,6 +436,8 @@ begin
   assert (r->>'ok')::boolean, 'CODI2 ' || r::text; raise notice 'OK CODI1-2';
   perform public.f_config_desar('{"codi_dia_actiu": false}'::jsonb);
 
+  -- A la base real la configuració ja pot tenir xarxes del centre: es neteja (dins la transacció) perquè la prova no en depengui
+  perform public.f_config_desar('{"mode_xarxa": "marcar", "xarxes_centre": []}'::jsonb);
   begin
     perform public.f_config_desar('{"mode_xarxa": "bloquejar"}'::jsonb);
     raise exception 'FALLA XARXA1';
@@ -642,6 +644,60 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
+-- INF. Generador d'informes (DEC-136 a DEC-139)
+-- ---------------------------------------------------------------------
+do $$
+declare r jsonb; v_al uuid := (select id from public.alumnes where nom = 'Carla Soler'); v_n int; v_pl uuid; v_c uuid := (select curs from fx);
+begin
+  r := public.f_informe('alumnes', array['nom','curs','esperades'], jsonb_build_object('cursos', jsonb_build_array(v_c)));
+  assert (r->>'total')::int = (select count(*) from public.alumnes where curs_id = v_c), 'INF1 files = alumnes del curs ' || r::text;
+  assert (select count(*) from jsonb_object_keys(r->'files'->0)) = 3, 'INF1 només les columnes demanades';
+  assert not (r->>'confidencial')::boolean, 'INF1 sense PIN no és confidencial';
+  begin perform public.f_informe('alumnes', array['nom','pin_hash'], '{}'); raise exception 'FALLA INF2';
+  exception when sqlstate 'P0001' then assert sqlerrm like 'Columna no permesa%', 'INF2 ' || sqlerrm; end;
+  begin perform public.f_informe('usuaris', array['nom'], '{}'); raise exception 'FALLA INF2b';
+  exception when sqlstate 'P0001' then assert sqlerrm like 'Entitat%', 'INF2b'; end;
+  begin perform public.f_informe('alumnes', array[]::text[], '{}'); raise exception 'FALLA INF2c';
+  exception when sqlstate 'P0001' then null; end;
+  begin perform public.f_informe('marcatges', array['dia'], '{"des":"2026-11-30","fins":"2026-11-01"}'); raise exception 'FALLA INF8';
+  exception when sqlstate 'P0001' then assert sqlerrm like 'La data d''inici%', 'INF8'; end;
+  raise notice 'OK INF1-2, INF8';
+
+  select count(*) into v_n from public.auditoria where accio = 'INFORME_PIN';
+  perform public.f_informe('alumnes', array['nom','estat'], jsonb_build_object('alumnes', jsonb_build_array(v_al)));
+  assert (select count(*) from public.auditoria where accio = 'INFORME_PIN') = v_n, 'INF4 sense PIN no s''audita';
+  perform public.f_alumne_pin_assignar(v_al, '4826');
+  r := public.f_informe('alumnes', array['nom','pin'], jsonb_build_object('alumnes', jsonb_build_array(v_al)));
+  assert r->'files'->0->>'pin' = '4826' and (r->>'confidencial')::boolean, 'INF3 PIN en lot ' || r::text;
+  assert (select count(*) from public.auditoria where accio = 'INFORME_PIN') = v_n + 1, 'INF3 queda a l''auditoria';
+  assert (select count(*) from public.auditoria where accio = 'INFORME_PIN' and despres::text like '%4826%') = 0, 'INF3 l''auditoria no porta cap PIN';
+  raise notice 'OK INF3-4';
+
+  r := public.f_informe('marcatges', array['dia','hora','tipus','alumne','origen','xarxa'],
+                        jsonb_build_object('cursos', jsonb_build_array(v_c), 'des', '2026-11-01', 'fins', '2026-11-30'));
+  assert (r->>'total')::int = (select count(*) from public.fitxatges f join public.alumnes a on a.id = f.alumne_id
+                                where a.curs_id = v_c and f.dia between '2026-11-01' and '2026-11-30' and not f.anulat), 'INF5 marcatges ' || r::text;
+  r := public.f_informe('marcatges', array['dia','anulat'], jsonb_build_object('cursos', jsonb_build_array(v_c), 'des', '2026-11-01', 'fins', '2026-11-30', 'incloure_anulats', true));
+  assert (r->>'total')::int >= 1, 'INF5 amb anul·lats';
+  r := public.f_informe('marcatges', array['dia'], '{}');
+  assert (r->>'des') is not null and (r->>'fins') is not null, 'INF5 període per defecte';
+  raise notice 'OK INF5';
+
+  r := public.f_informe('incidencies', array['tipus','dia','alumne'], jsonb_build_object('cursos', jsonb_build_array(v_c)));
+  assert (r->>'total')::int = (select count(*) from public.f_incidencies(v_c)), 'INF6 incidències coincideixen amb f_incidencies';
+  raise notice 'OK INF6';
+
+  v_pl := public.f_informe_plantilla_desar('Llista amb PIN', 'alumnes', '{"columnes":["nom","pin"]}');
+  assert public.f_informe_plantilla_desar('Llista amb PIN', 'alumnes', '{"columnes":["nom"]}') = v_pl, 'INF7 el mateix nom actualitza';
+  assert (select count(*) from public.informe_plantilles) = 1, 'INF7 sense duplicats';
+  begin perform public.f_informe_plantilla_desar('x', 'alumnes', '{}'); raise exception 'FALLA INF7b';
+  exception when sqlstate 'P0001' then null; end;
+  perform public.f_informe_plantilla_esborrar(v_pl);
+  assert (select count(*) from public.informe_plantilles) = 0, 'INF7 esborrada';
+  raise notice 'OK INF7';
+end $$;
+
+-- ---------------------------------------------------------------------
 -- SEC. Seguretat per rol (requereix els rols anon/authenticated)
 -- ---------------------------------------------------------------------
 do $$
@@ -655,6 +711,8 @@ begin
   begin perform count(*) from public.config; raise exception 'FALLA SEC3';
   exception when insufficient_privilege then null; end;
   begin perform public.f_avui(gen_random_uuid()); raise exception 'FALLA SEC4';
+  exception when insufficient_privilege then null; end;
+  begin perform public.f_informe('alumnes', array['nom'], '{}'); raise exception 'FALLA SEC4b';
   exception when insufficient_privilege then null; end;
   begin perform interna.resum_dies(gen_random_uuid()); raise exception 'FALLA SEC5';
   exception when insufficient_privilege then null; end;
@@ -678,6 +736,9 @@ begin
   begin insert into public.fitxatges (alumne_id, tipus, moment, origen) values (gen_random_uuid(),'ENTRADA',now(),'mobil'); raise exception 'FALLA SEC10';
   exception when insufficient_privilege then null; end;
   perform public.f_sessio();
+  begin perform pin_xifrat from public.alumne_pin; raise exception 'FALLA SEC8b';
+  exception when insufficient_privilege then null; end;
+  perform count(*) from public.informe_plantilles;
   execute 'reset role';
   -- sense sessió (cap uid) un authenticated no veu res ni pot escriure
   perform set_config('request.jwt.claim.sub', '', true);
@@ -685,6 +746,8 @@ begin
   execute 'set local role authenticated';
   assert (select count(*) from public.fitxatges) = 0, 'SEC11 RLS sense formador';
   begin perform public.f_avui(gen_random_uuid()); raise exception 'FALLA SEC12';
+  exception when sqlstate '42501' then null; end;
+  begin perform public.f_informe('alumnes', array['nom'], '{}'); raise exception 'FALLA SEC13';
   exception when sqlstate '42501' then null; end;
   execute 'reset role';
   raise notice 'OK SEC8-12 (authenticated)';

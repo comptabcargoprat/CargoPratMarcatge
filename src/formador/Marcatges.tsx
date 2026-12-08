@@ -96,7 +96,7 @@ export default function Marcatges() {
       {!marques && !error && !invertit && carregat ? <Spinner etiqueta={ca.comu.carregant} /> : null}
       {marques && files.length === 0 ? <Empty titol={t.cap} text={t.capText} /> : null}
       {marques && files.length > 0 ? (
-        <DataTable
+        <DataTable imprimible={{ titol: ca.impressio.titols.marcatges }}
           files={files} id={(m) => String(m.id)} etiqueta={t.titol}
           columnes={[
             { clau: 'data', titol: t.colData, cel: (m) => <span className="hora">{ddmmaaaa(m.dia)}</span>, valor: (m) => ddmmaaaa(m.dia), ordre: (m) => m.moment },

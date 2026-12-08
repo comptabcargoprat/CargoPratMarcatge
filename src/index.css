@@ -521,3 +521,32 @@ html[data-mode="fosc"] .cp-iso, html[data-mode="fosc"] .cp-emblema { background:
 .cp-ie[data-to='off'] { border-style: dashed; }
 .cp-ie-n { position: absolute; top: -6px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--cp-orange); color: #fff; font-size: 0.6875rem; font-weight: 700; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
 .cp-ie[data-to='in'] .cp-ie-n { background: var(--cp-accent); }
+
+/* ---------- Motor d'impressió (Bloc 2): vista prèvia i full imprès ---------- */
+.imp-full, .zona-impressio.imp { background: #fff; color: #000; font-family: var(--font-sans); }
+.imp-full { box-sizing: border-box; }
+.imp-cap { margin-bottom: 0.5cm; }
+.imp-cap h1 { font-size: 16pt; font-weight: 700; margin: 0; }
+.imp-cap p { margin: 0.1cm 0 0; font-size: 9pt; color: #333; }
+.imp-cap .imp-gen { color: #555; }
+.imp-logo { display: block; height: 1.2cm; width: auto; margin-bottom: 0.3cm; }
+.imp-taula { width: 100%; border-collapse: collapse; }
+.imp-taula th, .imp-taula td { border-bottom: 1px solid #999; padding: 0.1cm 0.15cm; text-align: left; vertical-align: top; }
+.imp-taula th { font-weight: 700; background: #eee; border-bottom: 1.5px solid #000; }
+.imp-taula .imp-dreta { text-align: right; font-variant-numeric: tabular-nums; }
+.imp-taula .imp-num { width: 1.1cm; color: #555; }
+.imp-lletra-p { font-size: 7.5pt; }
+.imp-lletra-n { font-size: 9pt; }
+.imp-lletra-g { font-size: 11pt; }
+.imp-fixa { table-layout: fixed; }
+.imp-fixa th, .imp-fixa td { overflow-wrap: anywhere; }
+.imp-taula tr { break-inside: avoid; }
+.imp-taula thead { display: table-header-group; }
+.imp-peu { margin-top: 0.3cm; font-size: 8pt; color: #555; }
+.imp-marca { position: absolute; top: 0.2cm; right: 0.4cm; border: 1.5px solid #b91c1c; color: #b91c1c; font-weight: 700; font-size: 9pt; letter-spacing: 0.1em; padding: 0.05cm 0.25cm; }
+@media print {
+  body.imprimint-zona .zona-impressio.imp { padding: 0; text-align: left; inset: 0 auto auto 0; width: 100%; }
+  .zona-impressio.imp .imp-marca { position: fixed; top: 0; right: 0; }
+  .zona-impressio.imp .imp-taula th, .zona-impressio.imp .imp-taula td { padding: 0.1cm 0.15cm; border-bottom: 1px solid #999; }
+  .zona-impressio.imp .imp-taula th { background: #eee; }
+}

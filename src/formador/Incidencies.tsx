@@ -165,7 +165,7 @@ export default function Incidencies() {
       {!files && !error ? <Spinner etiqueta={ca.comu.carregant} /> : null}
       {files && llista.length === 0 ? <Empty titol={t.cap} text={t.capText} /> : null}
       {files && llista.length > 0 ? (
-        <DataTable
+        <DataTable imprimible={{ titol: ca.impressio.titols.incidencies }}
           files={llista}
           id={clauFila}
           columnes={[

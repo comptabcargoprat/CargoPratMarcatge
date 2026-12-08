@@ -3,7 +3,7 @@ import { ca } from '../i18n/ca'
 import { Icona } from './Icona'
 
 // <dialog> natiu: focus atrapat, Esc per tancar i aria-modal gratuïts.
-export function Modal({ obert, titol, onTanca, children }: { obert: boolean; titol: string; onTanca: () => void; children: ReactNode }) {
+export function Modal({ obert, titol, onTanca, children, ample }: { obert: boolean; titol: string; onTanca: () => void; children: ReactNode; ample?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null)
   const [pos, setPos] = useState({ x: 0, y: 0 })
   const arrossega = useRef<{ px: number; py: number; x0: number; y0: number; minX: number; maxX: number; minY: number; maxY: number } | null>(null)
@@ -46,7 +46,7 @@ export function Modal({ obert, titol, onTanca, children }: { obert: boolean; tit
       style={{ transform: `translate(${pos.x}px, ${pos.y}px)` }}
       aria-labelledby="modal-titol"
       data-ui="modal"
-      className="m-auto w-[min(32rem,calc(100%-2rem))] rounded-2xl border border-vora bg-targeta p-0 text-text backdrop:bg-black/60"
+      className={`m-auto ${ample ? 'w-[min(70rem,calc(100%-2rem))]' : 'w-[min(32rem,calc(100%-2rem))]'} rounded-2xl border border-vora bg-targeta p-0 text-text backdrop:bg-black/60`}
     >
       <div
         onPointerDown={inici} onPointerMove={mou} onPointerUp={fi} onPointerCancel={fi}

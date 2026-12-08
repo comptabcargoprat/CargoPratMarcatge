@@ -92,7 +92,7 @@ export function CalPeriodes({ curs, periodes, onCanvi }: { curs: Curs; periodes:
       {periodes.length === 0 ? (
         <Empty titol={t.perBuit} text={t.perBuitText} accio={<Button onClick={nou}>{t.nouPeriode}</Button>} />
       ) : (
-        <DataTable
+        <DataTable imprimible={{ titol: ca.impressio.titols.periodes }}
           files={periodes}
           id={(p) => p.id}
           columnes={[
