@@ -550,3 +550,34 @@ html[data-mode="fosc"] .cp-iso, html[data-mode="fosc"] .cp-emblema { background:
   .zona-impressio.imp .imp-taula th, .zona-impressio.imp .imp-taula td { padding: 0.1cm 0.15cm; border-bottom: 1px solid #999; }
   .zona-impressio.imp .imp-taula th { background: #eee; }
 }
+
+/* ---------- Gràfics de l'informe (fase C): barres horitzontals + quesito/anell ---------- */
+.cp-grafics-inf { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
+.cp-grafic-inf { margin: 0; padding: 14px 16px; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--bg-surface); break-inside: avoid; }
+.cp-grafic-inf figcaption { margin-bottom: 10px; font-size: 0.875rem; font-weight: 600; color: var(--text-primary); }
+.cp-grafic-inf .cp-nota { margin: 8px 0 0; font-size: 0.75rem; color: var(--text-muted); }
+.cp-barresh { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.cp-barresh li { display: grid; grid-template-columns: minmax(5rem, 34%) minmax(0, 1fr) auto; align-items: center; gap: 10px; font-size: 0.8125rem; }
+.cp-bh-nom { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
+.cp-bh-pista { display: block; height: 10px; border-radius: 5px; background: var(--bg-surface-subtle); overflow: hidden; }
+.cp-bh-barra { display: block; height: 100%; border-radius: 5px; }
+.cp-bh-val { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.cp-grafic-buit { margin: 0; font-size: 0.8125rem; color: var(--text-muted); }
+
+/* A paper: fons blanc i text negre sigui quin sigui el tema; els colors dels gràfics s'imprimeixen tal qual */
+.imp { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.imp .cp-grafics-inf { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.4cm; margin-bottom: 0.5cm; }
+.imp .cp-grafic-inf { border: 1px solid #999; border-radius: 0; background: #fff; padding: 0.25cm 0.3cm; }
+.imp .cp-grafic-inf figcaption, .imp .cp-bh-val, .imp .cp-ll-val { color: #000; }
+.imp .cp-grafic-inf figcaption { font-size: 9pt; }
+.imp .cp-bh-nom, .imp .cp-llegenda-llista li, .imp .cp-nota, .imp .cp-donut-centre span { color: #333; }
+.imp .cp-barresh li, .imp .cp-llegenda-llista li { font-size: 8pt; }
+.imp .cp-bh-pista { background: #e6e6e6; }
+.imp .cp-pista { stroke: #e6e6e6; }
+.imp .cp-tall { stroke: #fff; }
+.imp .cp-donut-centre strong { color: #000; }
+.imp .cp-pastis { grid-template-columns: 3cm minmax(0, 1fr); gap: 0.3cm; }
+.imp .cp-donut { gap: 0.2cm; }
+.imp .cp-donut-cos { width: 3.2cm; }
+.imp .cp-arc { animation: none; }
+

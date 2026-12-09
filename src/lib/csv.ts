@@ -1,6 +1,7 @@
 /** Cel·la CSV amb cometes quan cal (separador «;»: Excel en català/castellà). */
 export const csvCel = (v: string | number) => {
-  const s = String(v)
+  // Un text que comença per = + - @ s'obriria com a fórmula a Excel: es neutralitza (els números queden com a números)
+  const s = typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? `'${v}` : String(v)
   return /[";\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 
