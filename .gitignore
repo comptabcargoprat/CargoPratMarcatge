@@ -1,6 +1,29 @@
-node_modules
-dist
-.env
-.env.local
+# Dependencias y compilación
+node_modules/
+dist/
+.vite/
 *.log
 *.tsbuildinfo
+
+# Variables de entorno (ignora TODOS los .env.*, pero permite subir .env.example)
+.env
+.env.*
+!.env.example
+
+# Supabase CLI (archivos temporales locales con IDs/tokens de enlace)
+supabase/.temp/
+supabase/.branches/
+
+# Carpeta local privada y posibles archivos con datos reales
+_privado/
+*.csv
+*.xlsx
+*.xls
+*.bak
+*.dump
+
+# Sistema operativo y editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
