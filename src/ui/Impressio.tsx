@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ca } from '../i18n/ca'
 import { avuiIso, dataCurta } from '../lib/dates'
@@ -54,13 +54,14 @@ function Capcalera({ titol, subtitol }: { titol: string; subtitol: string }) {
 }
 
 /** Finestra d'impressió: opcions de pàgina (orientació, lletra, ajust, columnes i ordre) i vista prèvia de la primera pàgina. */
-export function MotorImpressio({ dades, onTanca }: { dades: DadesImp; onTanca: () => void }) {
+export function MotorImpressio({ dades, grafics, onTanca }: { dades: DadesImp; /** Gràfics ja dibuixats (opcional): s'imprimeixen abans de la taula. */ grafics?: ReactNode; onTanca: () => void }) {
   const [titol, setTitol] = useState(dades.titol)
   const [subtitol, setSubtitol] = useState(dades.subtitol ?? '')
   const [orientacio, setOrientacio] = useState<Orientacio>(dades.columnes.length > 7 ? 'horitzontal' : 'vertical')
   const [lletra, setLletra] = useState<Lletra>(dades.columnes.length > 10 ? 'p' : 'n')
   const [ajust, setAjust] = useState<Ajust>(dades.columnes.length > 7 ? 'pagina' : 'auto')
   const [numera, setNumera] = useState(false)
+  const [ambGrafics, setAmbGrafics] = useState(true)
   const [ordre, setOrdre] = useState<string[]>(() => dades.columnes.map((c) => c.clau))
   const [triades, setTriades] = useState<Set<string>>(() => new Set(dades.columnes.map((c) => c.clau)))
 
@@ -105,6 +106,7 @@ export function MotorImpressio({ dades, onTanca }: { dades: DadesImp; onTanca: (
     <>
       {conf ? <div className="imp-marca">{t.confidencial}</div> : null}
       <Capcalera titol={titol} subtitol={subtitol} />
+      {grafics && ambGrafics ? grafics : null}
       <TaulaImp cols={cols} files={files} lletra={lletra} ajust={ajust} numera={numera} />
       <p className="imp-peu">{t.nFiles(files.length)}{conf ? ` · ${t.confidencialText}` : ''}</p>
     </>
@@ -146,6 +148,12 @@ export function MotorImpressio({ dades, onTanca }: { dades: DadesImp; onTanca: (
               <input type="checkbox" className="size-5" checked={numera} onChange={(e) => setNumera(e.target.checked)} />
               {t.numera}
             </label>
+            {grafics ? (
+              <label className="inline-flex min-h-10 items-center gap-2 text-[15px]">
+                <input type="checkbox" className="size-5" checked={ambGrafics} onChange={(e) => setAmbGrafics(e.target.checked)} />
+                {t.inclouGrafics}
+              </label>
+            ) : null}
             <fieldset className="grid gap-1">
               <legend className="mb-1 text-[15px] font-semibold">{t.columnes}</legend>
               <ul className="max-h-60 overflow-y-auto rounded-xl border border-vora p-1">

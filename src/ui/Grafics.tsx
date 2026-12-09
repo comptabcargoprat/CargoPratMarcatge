@@ -148,7 +148,7 @@ export function Barres({ categories, series, alt = 220, format = (n: number) => 
 }
 
 /* ---------- Quesito sòlid (pie) i anell multi-segment (donut) ---------- */
-export type Part = { etiqueta: string; valor: number; to: To }
+export type Part = { etiqueta: string; valor: number; to: To; text?: string }
 
 function arcs(parts: Part[], r: number, cx: number, cy: number) {
   const total = parts.reduce((s, p) => s + p.valor, 0)
@@ -172,7 +172,7 @@ function Llegenda({ parts, total, dues = false }: { parts: Part[]; total: number
         <li key={p.etiqueta}>
           <span className={`cp-punt cp-bg-${p.to}`} />
           <span className="cp-ll-nom">{p.etiqueta}</span>
-          <span className="cp-ll-val">{p.valor}{total > 0 ? ` (${Math.round((100 * p.valor) / total)}%)` : ''}</span>
+          <span className="cp-ll-val">{p.text ?? p.valor}{total > 0 ? ` (${Math.round((100 * p.valor) / total)}%)` : ''}</span>
         </li>
       ))}
     </ul>
@@ -184,7 +184,7 @@ export function Pastis({ parts, resum }: { parts: Part[]; resum: string }) {
   return (
     <div className="cp-pastis">
       <svg viewBox="0 0 200 200" role="img" aria-label={resum} className="cp-pastis-svg">
-        {arcs(parts, 96, 100, 100).map(({ p, d }) => <path key={p.etiqueta} d={d} className={`cp-fill-${p.to} cp-tall`}><title>{`${p.etiqueta}: ${p.valor}`}</title></path>)}
+        {arcs(parts, 96, 100, 100).map(({ p, d }) => <path key={p.etiqueta} d={d} className={`cp-fill-${p.to} cp-tall`}><title>{`${p.etiqueta}: ${p.text ?? p.valor}`}</title></path>)}
       </svg>
       <Llegenda parts={parts} total={total} dues />
     </div>
@@ -207,7 +207,7 @@ export function Donut({ parts, centre, subtitol, resum }: { parts: Part[]; centr
             const gap = actius.length > 1 ? 3 : 0
             const el = (
               <circle key={p.etiqueta} cx="100" cy="100" r={R} fill="none" className={`cp-stroke-${p.to} cp-arc`} strokeWidth="22"
-                strokeDasharray={`${Math.max(len - gap, 0.5)} ${C}`} strokeDashoffset={-acc} transform="rotate(-90 100 100)"><title>{`${p.etiqueta}: ${p.valor}`}</title></circle>
+                strokeDasharray={`${Math.max(len - gap, 0.5)} ${C}`} strokeDashoffset={-acc} transform="rotate(-90 100 100)"><title>{`${p.etiqueta}: ${p.text ?? p.valor}`}</title></circle>
             )
             acc += len
             return el
@@ -276,6 +276,22 @@ export function Activitat({ fets }: { fets: Fet[] }) {
           <span className={`cp-avatar cp-bg-${f.to ?? tonAvatar(f.id)}`} aria-hidden="true">{iniciais(f.nom)}</span>
           <span className="cp-feed-text"><strong>{f.nom}</strong><span>{f.accio}</span></span>
           <time className="cp-feed-hora">{f.hora}</time>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** Barres horitzontals (etiqueta · barra · valor): llegeixen bé amb noms llargs i imprimeixen sense mesurar res. */
+export function BarresH({ parts, resum }: { parts: Part[]; resum: string }) {
+  const max = Math.max(...parts.map((p) => p.valor), 0)
+  return (
+    <ul className="cp-barresh" aria-label={resum}>
+      {parts.map((p) => (
+        <li key={p.etiqueta}>
+          <span className="cp-bh-nom" title={p.etiqueta}>{p.etiqueta}</span>
+          <span className="cp-bh-pista" aria-hidden="true"><span className={`cp-bh-barra cp-bg-${p.to}`} style={{ width: `${max > 0 ? Math.max((100 * p.valor) / max, p.valor > 0 ? 1.5 : 0) : 0}%` }} /></span>
+          <span className="cp-bh-val">{p.text ?? p.valor}</span>
         </li>
       ))}
     </ul>

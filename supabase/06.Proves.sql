@@ -698,6 +698,108 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
+-- INFC. Generador d'informes, fase C (DEC-147 a DEC-153)
+-- ---------------------------------------------------------------------
+do $$
+declare r jsonb; v_c uuid := (select curs from fx); v_pl uuid; v_n int;
+begin
+  r := public.f_informe('cursos', array['nom','alumnes_total','alumnes_actius','alumnes_baixa','horari','assist_mitjana','incidencies','data_inici'],
+                        jsonb_build_object('cursos', jsonb_build_array(v_c)));
+  assert (r->>'total')::int = 1, 'INFC1 un curs ' || r::text;
+  assert (r->'files'->0->>'alumnes_total')::int = (select count(*) from public.alumnes where curs_id = v_c), 'INFC1 total d''alumnes';
+  assert (r->'files'->0->>'alumnes_actius')::int + (r->'files'->0->>'alumnes_baixa')::int = (r->'files'->0->>'alumnes_total')::int, 'INFC1 actius + baixes';
+  assert (r->'files'->0->>'incidencies')::int = (select count(*) from public.f_incidencies(v_c)), 'INFC1 incidències del curs';
+  assert (r->'files'->0->>'horari') like '__:__–__:__', 'INFC1 horari';
+  r := public.f_informe('cursos', array['nom'], '{"actiu":"no"}');
+  assert (r->>'total')::int = (select count(*) from public.cursos where not actiu), 'INFC1 filtre actiu';
+  begin perform public.f_informe('cursos', array['nom','token_porta'], '{}'); raise exception 'FALLA INFC1b';
+  exception when sqlstate 'P0001' then assert sqlerrm like 'Columna no permesa%', 'INFC1b'; end;
+  raise notice 'OK INFC1';
+
+  r := public.f_informe('avisos', array['dia','categoria','alumne','estat','marca_creada','revisat_per'], '{}');
+  assert (r->>'total')::int = (select count(*) from public.avisos), 'INFC2 avisos ' || r::text;
+  begin perform public.f_informe('avisos', array['dia','comentari'], '{}'); raise exception 'FALLA INFC2b';
+  exception when sqlstate 'P0001' then assert sqlerrm like 'Columna no permesa%', 'INFC2b el text lliure no és al catàleg'; end;
+  begin perform public.f_informe('avisos', array['dia','nota_formador'], '{}'); raise exception 'FALLA INFC2c';
+  exception when sqlstate 'P0001' then null; end;
+  r := public.f_informe('avisos', array['dia'], '{"estat_avis":"nou"}');
+  assert (r->>'total')::int = (select count(*) from public.avisos where estat = 'nou'), 'INFC2 filtre estat_avis';
+  raise notice 'OK INFC2';
+
+  r := public.f_informe('dispositius', array['alumne','curs','estat','dies_sense_us','desvinculat_per'], '{}');
+  assert (r->>'total')::int = (select count(*) from public.dispositius), 'INFC3 dispositius ' || r::text;
+  r := public.f_informe('dispositius', array['alumne'], '{"estat_disp":"actiu"}');
+  assert (r->>'total')::int = (select count(*) from public.dispositius where estat = 'actiu'), 'INFC3 filtre estat_disp';
+  begin perform public.f_informe('dispositius', array['alumne','token_hash'], '{}'); raise exception 'FALLA INFC3b';
+  exception when sqlstate 'P0001' then null; end;
+  raise notice 'OK INFC3';
+
+  r := public.f_informe('formadors', array['nom','email','rol','actiu','marques_creades','avisos_revisats','ha_entrat'], '{}');
+  assert (r->>'total')::int = (select count(*) from public.formadors), 'INFC4 formadors ' || r::text;
+  -- un formador (no admin) no pot llistar formadors
+  update public.formadors set rol = 'formador' where email = 'o.vega.gonzalez@elprat.cat';
+  begin perform public.f_informe('formadors', array['nom'], '{}'); raise exception 'FALLA INFC4b';
+  exception when sqlstate '42501' then null; end;
+  r := public.f_informe('cursos', array['nom'], '{}');           -- la resta d'entitats sí
+  begin perform public.f_diagnostic(); raise exception 'FALLA DIA2';
+  exception when sqlstate '42501' then null; end;
+  v_pl := public.f_informe_plantilla_desar('Plantilla de curs', 'cursos', '{"columnes":["nom"]}');
+  begin perform public.f_informe_plantilla_compartir(v_pl, true); raise exception 'FALLA INFC5b';
+  exception when sqlstate '42501' then null; end;
+  update public.formadors set rol = 'admin' where email = 'o.vega.gonzalez@elprat.cat';
+  raise notice 'OK INFC4, DIA2';
+
+  assert (select not compartida from public.informe_plantilles where id = v_pl), 'INFC5 per defecte no és compartida';
+  perform public.f_informe_plantilla_compartir(v_pl, true);
+  assert (select compartida from public.informe_plantilles where id = v_pl), 'INFC5 compartida';
+  assert (select count(*) from public.auditoria where accio = 'INFORME_PLANTILLA_COMPARTIR' and fila_id = v_pl::text) = 1, 'INFC5 auditoria';
+  begin perform public.f_informe_plantilla_compartir(gen_random_uuid(), true); raise exception 'FALLA INFC5c';
+  exception when sqlstate 'P0001' then null; end;
+  perform public.f_informe_plantilla_compartir(v_pl, false);
+  assert (select not compartida from public.informe_plantilles where id = v_pl), 'INFC5 deixa de compartir';
+  perform public.f_informe_plantilla_esborrar(v_pl);
+  raise notice 'OK INFC5';
+end $$;
+
+-- ---------------------------------------------------------------------
+-- DIA. Diagnòstic del sistema (DEC-143 a DEC-146)
+-- ---------------------------------------------------------------------
+do $$
+declare r jsonb; v_n int;
+begin
+  r := public.f_diagnostic();
+  assert jsonb_typeof(r->'proves') = 'array' and jsonb_array_length(r->'proves') >= 25, 'DIA1 forma ' || left(r::text, 200);
+  assert (r->>'versio_esquema') = '26.InformesC', 'DIA1 versió de l''esquema ' || coalesce(r->>'versio_esquema', 'null');
+  assert not exists (select 1 from jsonb_array_elements(r->'proves') p where p->>'grup' = 'seguretat' and p->>'estat' <> 'ok'), 'DIA1 seguretat tot OK ' || r::text;
+  assert (select p->>'estat' from jsonb_array_elements(r->'proves') p where p->>'id' = 'ES01') = 'ok', 'DIA1 migracions';
+  assert (select p->>'estat' from jsonb_array_elements(r->'proves') p where p->>'id' = 'DA05') = 'ok', 'DIA1 seqüència';
+  -- una taula sense RLS, una funció oberta a anon i un dispositiu de més es detecten
+  create table public.diag_prova (id int);
+  grant select on public.diag_prova to anon;
+  create function public.diag_f_prova() returns int language sql as 'select 1';
+  grant execute on function public.diag_f_prova() to anon;
+  r := public.f_diagnostic();
+  assert (select p->>'estat' from jsonb_array_elements(r->'proves') p where p->>'id' = 'SE01') = 'er', 'DIA3 taula sense RLS';
+  assert (select p->>'estat' from jsonb_array_elements(r->'proves') p where p->>'id' = 'SE02') = 'er', 'DIA3 privilegi anon';
+  assert (select p->>'estat' from jsonb_array_elements(r->'proves') p where p->>'id' = 'SE05') = 'er', 'DIA3 funció oberta';
+  drop table public.diag_prova;
+  drop function public.diag_f_prova();
+  -- cap xarxa configurada: avís
+  update public.config set xarxes_centre = '{}';
+  assert (select p->>'estat' from jsonb_array_elements(public.f_diagnostic()->'proves') p where p->>'id' = 'CF02') = 'av', 'DIA4 sense xarxa';
+  update public.config set mode_xarxa = 'bloquejar';
+  assert (select p->>'estat' from jsonb_array_elements(public.f_diagnostic()->'proves') p where p->>'id' = 'CF02') = 'er', 'DIA4 bloquejar sense xarxa';
+  update public.config set mode_xarxa = 'marcar';
+  -- anotació de versions
+  assert (select count(*) from public.esquema_versions) >= 12, 'DIA5 versions anotades';
+  perform interna.anota_versio('99.Prova', 'prova');
+  assert (select origen from public.esquema_versions where clau = '99.Prova') = 'script', 'DIA5 anota_versio';
+  assert (select (r2->>'versio_esquema') from (select public.f_diagnostic() r2) q) = '99.Prova', 'DIA5 última versió per número';
+  delete from public.esquema_versions where clau = '99.Prova';
+  raise notice 'OK DIA1, DIA3-5';
+end $$;
+
+-- ---------------------------------------------------------------------
 -- SEC. Seguretat per rol (requereix els rols anon/authenticated)
 -- ---------------------------------------------------------------------
 do $$
@@ -713,6 +815,10 @@ begin
   begin perform public.f_avui(gen_random_uuid()); raise exception 'FALLA SEC4';
   exception when insufficient_privilege then null; end;
   begin perform public.f_informe('alumnes', array['nom'], '{}'); raise exception 'FALLA SEC4b';
+  exception when insufficient_privilege then null; end;
+  begin perform public.f_diagnostic(); raise exception 'FALLA SEC4c';
+  exception when insufficient_privilege then null; end;
+  begin perform count(*) from public.esquema_versions; raise exception 'FALLA SEC4d';
   exception when insufficient_privilege then null; end;
   begin perform interna.resum_dies(gen_random_uuid()); raise exception 'FALLA SEC5';
   exception when insufficient_privilege then null; end;
@@ -748,6 +854,8 @@ begin
   begin perform public.f_avui(gen_random_uuid()); raise exception 'FALLA SEC12';
   exception when sqlstate '42501' then null; end;
   begin perform public.f_informe('alumnes', array['nom'], '{}'); raise exception 'FALLA SEC13';
+  exception when sqlstate '42501' then null; end;
+  begin perform public.f_diagnostic(); raise exception 'FALLA SEC13b';
   exception when sqlstate '42501' then null; end;
   execute 'reset role';
   raise notice 'OK SEC8-12 (authenticated)';

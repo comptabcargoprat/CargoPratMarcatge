@@ -147,5 +147,7 @@ begin
                             'hora_inici', to_char(c.hora_inici, 'HH24:MI'), 'hora_fi', to_char(c.hora_fi, 'HH24:MI'));
 end $$;
 
+-- Supabase dona EXECUTE a anon a tota funció nova de public: es treu (DEC-142) i es deixa només per a formadors
+revoke execute on function public.f_avui(uuid, date), public.f_dia_info(uuid, date) from public, anon;
 grant execute on function public.f_avui(uuid, date), public.f_dia_info(uuid, date) to authenticated;
 -- alumne_fitxar manté la seva signatura i els seus permisos (anon + authenticated, com abans)

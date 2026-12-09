@@ -1831,7 +1831,62 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
--- 8b. Generador d'informes (24.Informes.sql, DEC-136 a DEC-139)
+-- 8a. El meu compte (13.Compte.sql) i paleta tancada del calendari (21.PaletaCalendari.sql)
+-- ---------------------------------------------------------------------
+create or replace function public.f_compte_desar(p_nom text) returns jsonb
+language plpgsql volatile security definer set search_path = public, interna, pg_temp as $$
+declare v_nom text := btrim(coalesce(p_nom, '')); v_f public.formadors%rowtype;
+begin
+  perform interna.exigeix_formador();
+  if char_length(v_nom) < 2 or char_length(v_nom) > 80 then
+    raise exception 'El nom ha de tenir entre 2 i 80 caràcters.' using errcode = 'P0001';
+  end if;
+  update public.formadors set nom = v_nom where user_id = auth.uid() returning * into v_f;
+  return jsonb_build_object('id', v_f.id, 'nom', v_f.nom, 'email', v_f.email, 'rol', v_f.rol);
+end $$;
+
+revoke execute on function public.f_compte_desar(text) from public, anon;
+grant execute on function public.f_compte_desar(text) to authenticated;
+
+do $$
+declare r record;
+begin
+  -- Es treuen les restriccions antigues de la columna color (el nom que els va posar Postgres pot variar)
+  for r in
+    select c.conrelid::regclass as t, c.conname
+      from pg_constraint c
+     where c.contype = 'c'
+       and c.conrelid in ('public.periodes'::regclass, 'public.festius'::regclass, 'public.excepcions'::regclass)
+       and pg_get_constraintdef(c.oid) ilike '%color%'
+  loop
+    execute format('alter table %s drop constraint %I', r.t, r.conname);
+  end loop;
+end $$;
+
+update public.periodes set color = case color
+    when 'ok' then 'menta' when 'av' then 'cian' when 'er' then 'indigo' when 'pe' then 'indigo' when 'in' then 'cel' when 'ne' then 'pissarra'
+    else color end
+ where color in ('ok','av','er','pe','in','ne');
+update public.festius set color = case color
+    when 'ok' then 'lavanda' when 'av' then 'roig' when 'er' then 'roig' when 'pe' then 'pruna' when 'in' then 'lavanda' when 'ne' then 'pruna'
+    else color end
+ where color in ('ok','av','er','pe','in','ne');
+update public.excepcions set color = case color
+    when 'ok' then 'groc' when 'av' then 'ambre' when 'er' then 'teula' when 'pe' then 'teula' when 'in' then 'groc' when 'ne' then 'ambre'
+    else color end
+ where color in ('ok','av','er','pe','in','ne');
+
+-- Qualsevol altre valor que no sigui de la paleta de la categoria torna al color per defecte
+update public.periodes   set color = null where color is not null and color not in ('menta','bosc','turquesa','cian','cel','mari','indigo','pissarra');
+update public.festius    set color = null where color is not null and color not in ('roig','carmesi','lavanda','pruna');
+update public.excepcions set color = null where color is not null and color not in ('groc','ambre','taronja','teula');
+
+alter table public.periodes   add constraint periodes_color_paleta   check (color is null or color in ('menta','bosc','turquesa','cian','cel','mari','indigo','pissarra'));
+alter table public.festius    add constraint festius_color_paleta    check (color is null or color in ('roig','carmesi','lavanda','pruna'));
+alter table public.excepcions add constraint excepcions_color_paleta check (color is null or color in ('groc','ambre','taronja','teula'));
+
+-- ---------------------------------------------------------------------
+-- 8b. Generador d'informes (24.Informes.sql + 26.InformesC.sql, DEC-136 a DEC-153)
 -- ---------------------------------------------------------------------
 -- Retalla un array jsonb als primers n elements
 create or replace function interna.talla_json(p_arr jsonb, p_n int) returns jsonb
@@ -1848,7 +1903,7 @@ create table if not exists public.informe_plantilles (
   id uuid primary key default gen_random_uuid(),
   formador_id uuid not null references public.formadors(id) on delete cascade,
   nom text not null check (char_length(btrim(nom)) between 2 and 60),
-  entitat text not null check (entitat in ('alumnes','marcatges','incidencies')),
+  entitat text not null check (entitat in ('alumnes','marcatges','incidencies','avisos','dispositius','cursos','formadors')),
   config jsonb not null check (octet_length(config::text) <= 4000),
   compartida boolean not null default false,
   creat_el timestamptz not null default now(),
@@ -1863,6 +1918,20 @@ create policy sel_plantilles on public.informe_plantilles for select to authenti
 revoke all on public.informe_plantilles from anon, authenticated;
 grant select on public.informe_plantilles to authenticated;
 
+-- La restricció d'entitat passa de 3 a 7 entitats (es refà amb nom propi; re-executable)
+do $$
+declare r record;
+begin
+  for r in select c.conname from pg_constraint c
+            where c.conrelid = 'public.informe_plantilles'::regclass and c.contype = 'c'
+              and pg_get_constraintdef(c.oid) like '%entitat%'
+  loop
+    execute format('alter table public.informe_plantilles drop constraint %I', r.conname);
+  end loop;
+  alter table public.informe_plantilles add constraint informe_plantilles_entitat_check
+    check (entitat in ('alumnes','marcatges','incidencies','avisos','dispositius','cursos','formadors'));
+end $$;
+
 create or replace function public.f_informe_plantilla_desar(p_nom text, p_entitat text, p_config jsonb) returns uuid
 language plpgsql volatile security definer set search_path = public, interna, pg_temp as $$
 declare v_f uuid; v_id uuid;
@@ -1871,7 +1940,7 @@ begin
   if p_nom is null or char_length(btrim(p_nom)) < 2 or char_length(btrim(p_nom)) > 60 then
     raise exception 'El nom de la plantilla ha de tenir entre 2 i 60 caràcters.' using errcode = 'P0001';
   end if;
-  if p_entitat not in ('alumnes','marcatges','incidencies') then
+  if p_entitat not in ('alumnes','marcatges','incidencies','avisos','dispositius','cursos','formadors') then
     raise exception 'Entitat d''informe desconeguda.' using errcode = 'P0001';
   end if;
   if p_config is null or octet_length(p_config::text) > 4000 then
@@ -1897,11 +1966,31 @@ begin
   end if;
 end $$;
 
+create or replace function public.f_informe_plantilla_compartir(p_id uuid, p_compartida boolean) returns void
+language plpgsql volatile security definer set search_path = public, interna, pg_temp as $$
+declare v_f uuid; v_email text;
+begin
+  v_f := interna.exigeix_admin();
+  update public.informe_plantilles p
+     set compartida = coalesce(p_compartida, false), actualitzat_el = now()
+   where p.id = p_id;
+  if not found then
+    raise exception 'Plantilla inexistent.' using errcode = 'P0001';
+  end if;
+  select f.email into v_email from public.formadors f where f.id = v_f;
+  insert into public.auditoria (usuari_id, usuari_email, accio, taula, fila_id, despres)
+  values (auth.uid(), v_email, 'INFORME_PLANTILLA_COMPARTIR', 'informe_plantilles', p_id::text,
+          jsonb_build_object('compartida', coalesce(p_compartida, false)));
+end $$;
+
+
+
 -- ---------------------------------------------------------------------
 -- Generador
 -- Filtres (jsonb, tots opcionals):
 --   cursos [uuid], sense_curs bool, alumnes [uuid], estat 'actiu'|'baixa',
---   des / fins 'YYYY-MM-DD', origen, tipus, incloure_anulats bool
+--   des / fins 'YYYY-MM-DD', origen, tipus, incloure_anulats bool, actiu 'si'|'no', estat_disp, estat_avis, categoria
+-- Entitats: alumnes, marcatges, incidencies, avisos, dispositius, cursos, formadors (només admin)
 -- Resposta: {entitat, columnes[], files[{col: valor}], total, truncat, confidencial, des, fins, generat}
 -- Màxim 5.000 files (truncat = true si n'hi havia més).
 -- ---------------------------------------------------------------------
@@ -1918,6 +2007,13 @@ declare
   c_marcatges constant text[] := array['dia','hora','tipus','num','alumne','curs','origen','equip','xarxa','motiu',
     'creat_per','avis','anulat','anulat_motiu'];
   c_incid constant text[] := array['tipus','dia','num','alumne','curs','hora_entrada','avis_categoria','avis_marca','avis_hora'];
+  c_avisos constant text[] := array['dia','categoria','num','alumne','curs','estat','marca','hora','marca_creada',
+    'creat_el','revisat_per','revisat_el'];
+  c_disp constant text[] := array['alumne','num','curs','info','estat','vinculat_el','ultim_us','dies_sense_us',
+    'desvinculat_el','desvinculat_motiu','desvinculat_per'];
+  c_cursos constant text[] := array['nom','any_academic','horari','actiu','alumnes_total','alumnes_actius','alumnes_baixa',
+    'data_inici','data_fi','periodes_n','festius_n','avisos_nous','incidencies','dispositius_n','assist_mitjana','creat_el'];
+  c_form constant text[] := array['nom','email','rol','actiu','creat_el','darrer_acces','ha_entrat','marques_creades','avisos_revisats'];
   v_max constant int := 5000;
   v_f jsonb := coalesce(p_filtres, '{}'::jsonb);
   v_perm text[]; v_cols text[] := '{}'; v_c text;
@@ -1929,12 +2025,18 @@ declare
   v_origen text := nullif(v_f->>'origen', '');
   v_tipus text := nullif(v_f->>'tipus', '');
   v_anulats boolean := coalesce((v_f->>'incloure_anulats')::boolean, false);
+  v_actiu text := nullif(v_f->>'actiu', '');              -- cursos i formadors: 'si' | 'no'
+  v_estat_disp text := nullif(v_f->>'estat_disp', '');    -- dispositius: 'actiu' | 'desvinculat'
+  v_estat_avis text := nullif(v_f->>'estat_avis', '');    -- avisos: 'nou' | 'revisat'
+  v_categoria text := nullif(v_f->>'categoria', '');      -- avisos
   v_avui date := interna.dia_madrid(interna.ara());
   v_pin boolean; v_tot boolean; v_clau text; v_files jsonb; v_n int; v_uid uuid := auth.uid(); v_email text;
 begin
   perform interna.exigeix_formador();
+  if p_entitat = 'formadors' then perform interna.exigeix_admin(); end if;   -- llista de formadors: només administradors
   v_perm := case p_entitat when 'alumnes' then c_alumnes when 'marcatges' then c_marcatges
-                           when 'incidencies' then c_incid end;
+                           when 'incidencies' then c_incid when 'avisos' then c_avisos
+                           when 'dispositius' then c_disp when 'cursos' then c_cursos when 'formadors' then c_form end;
   if v_perm is null then raise exception 'Entitat d''informe desconeguda.' using errcode = 'P0001'; end if;
 
   -- Columnes: només les del catàleg, sense repetits, en l'ordre demanat
@@ -1955,6 +2057,10 @@ begin
     select coalesce(array_agg(x::uuid), '{}') into v_alumnes from jsonb_array_elements_text(v_f->'alumnes') x;
   end if;
   if v_estat is not null and v_estat not in ('actiu','baixa') then v_estat := null; end if;
+  if v_actiu is not null and v_actiu not in ('si','no') then v_actiu := null; end if;
+  if v_estat_disp is not null and v_estat_disp not in ('actiu','desvinculat') then v_estat_disp := null; end if;
+  if v_estat_avis is not null and v_estat_avis not in ('nou','revisat') then v_estat_avis := null; end if;
+  if v_categoria is not null and v_categoria not in ('oblit_marcatge','absencia_justificada','retard','sortida_anticipada','gestio_oficial','altres') then v_categoria := null; end if;
   if v_des is not null and v_fins is not null and v_des > v_fins then
     raise exception 'La data d''inici no pot ser posterior a la final.' using errcode = 'P0001';
   end if;
@@ -2035,7 +2141,7 @@ begin
       limit v_max + 1
     ) s;
 
-  else -- incidencies
+  elsif p_entitat = 'incidencies' then
     v_pin := false;
     select coalesce(jsonb_agg(s.fila order by s.dia desc, s.nom, s.tipus), '[]'::jsonb) into v_files
     from (
@@ -2056,6 +2162,119 @@ begin
         and (v_des is null or i.dia >= v_des)
         and (v_fins is null or i.dia <= v_fins)
       order by i.dia desc, a.nom, i.tipus
+      limit v_max + 1
+    ) s;
+
+  elsif p_entitat = 'avisos' then
+    v_pin := false;
+    select coalesce(jsonb_agg(s.fila order by s.data desc, s.nom, s.creat_el), '[]'::jsonb) into v_files
+    from (
+      select av.data, a.nom, av.creat_el, pf.fila
+      from public.avisos av
+      join public.alumnes a on a.id = av.alumne_id
+      left join public.cursos c on c.id = a.curs_id
+      left join public.formadors fo on fo.id = av.revisat_per
+      cross join lateral (select jsonb_build_object(
+        'dia', av.data, 'categoria', av.categoria, 'num', a.num, 'alumne', a.nom, 'curs', c.nom, 'estat', av.estat,
+        'marca', av.marca_indicada, 'hora', to_char(av.hora_indicada, 'HH24:MI'),
+        'marca_creada', exists (select 1 from public.fitxatges f where f.avis_id = av.id and not f.anulat),
+        'creat_el', interna.dia_madrid(av.creat_el), 'revisat_per', fo.nom, 'revisat_el', interna.dia_madrid(av.revisat_el)
+      ) as tot) ff
+      cross join lateral (select jsonb_object_agg(k.key, k.value) as fila
+                          from jsonb_each(ff.tot) k where k.key = any(v_cols)) pf
+      where (cardinality(v_cursos) = 0 and not v_sense or a.curs_id = any(v_cursos) or (v_sense and a.curs_id is null))
+        and (cardinality(v_alumnes) = 0 or a.id = any(v_alumnes))
+        and (v_estat is null or a.estat = v_estat)
+        and (v_estat_avis is null or av.estat = v_estat_avis)
+        and (v_categoria is null or av.categoria = v_categoria)
+        and (v_des is null or av.data >= v_des)
+        and (v_fins is null or av.data <= v_fins)
+      order by av.data desc, a.nom, av.creat_el
+      limit v_max + 1
+    ) s;
+
+  elsif p_entitat = 'dispositius' then
+    v_pin := false;
+    select coalesce(jsonb_agg(s.fila order by s.nom, s.vinculat_el), '[]'::jsonb) into v_files
+    from (
+      select a.nom, d.vinculat_el, pf.fila
+      from public.dispositius d
+      join public.alumnes a on a.id = d.alumne_id
+      left join public.cursos c on c.id = a.curs_id
+      left join public.formadors fo on fo.id = d.desvinculat_per
+      cross join lateral (select jsonb_build_object(
+        'alumne', a.nom, 'num', a.num, 'curs', c.nom, 'info', d.info, 'estat', d.estat,
+        'vinculat_el', to_char(d.vinculat_el at time zone 'Europe/Madrid', 'YYYY-MM-DD HH24:MI'),
+        'ultim_us', to_char(d.ultim_us at time zone 'Europe/Madrid', 'YYYY-MM-DD HH24:MI'),
+        'dies_sense_us', case when d.estat = 'actiu' then v_avui - interna.dia_madrid(d.ultim_us) end,
+        'desvinculat_el', to_char(d.desvinculat_el at time zone 'Europe/Madrid', 'YYYY-MM-DD HH24:MI'),
+        'desvinculat_motiu', d.desvinculat_motiu, 'desvinculat_per', fo.nom
+      ) as tot) ff
+      cross join lateral (select jsonb_object_agg(k.key, k.value) as fila
+                          from jsonb_each(ff.tot) k where k.key = any(v_cols)) pf
+      where (cardinality(v_cursos) = 0 and not v_sense or a.curs_id = any(v_cursos) or (v_sense and a.curs_id is null))
+        and (cardinality(v_alumnes) = 0 or a.id = any(v_alumnes))
+        and (v_estat is null or a.estat = v_estat)
+        and (v_estat_disp is null or d.estat = v_estat_disp)
+      order by a.nom, d.vinculat_el
+      limit v_max + 1
+    ) s;
+
+  elsif p_entitat = 'cursos' then
+    v_pin := false;
+    select coalesce(jsonb_agg(s.fila order by s.nom), '[]'::jsonb) into v_files
+    from (
+      select c.nom, pf.fila
+      from public.cursos c
+      cross join lateral (select jsonb_build_object(
+        'nom', c.nom, 'any_academic', c.any_academic,
+        'horari', to_char(c.hora_inici, 'HH24:MI') || '–' || to_char(c.hora_fi, 'HH24:MI'),
+        'actiu', c.actiu,
+        'alumnes_total', (select count(*) from public.alumnes a where a.curs_id = c.id),
+        'alumnes_actius', (select count(*) from public.alumnes a where a.curs_id = c.id and a.estat = 'actiu'),
+        'alumnes_baixa', (select count(*) from public.alumnes a where a.curs_id = c.id and a.estat = 'baixa'),
+        'data_inici', (select min(p.data_inici) from public.periodes p where p.curs_id = c.id),
+        'data_fi', (select max(p.data_fi) from public.periodes p where p.curs_id = c.id),
+        'periodes_n', (select count(*) from public.periodes p where p.curs_id = c.id),
+        'festius_n', (select count(*) from public.festius fe where fe.curs_id = c.id),
+        'avisos_nous', (select count(*) from public.avisos av join public.alumnes a on a.id = av.alumne_id
+                         where a.curs_id = c.id and av.estat = 'nou'),
+        'incidencies', case when 'incidencies' = any(v_cols) then (select count(*) from public.f_incidencies(c.id)) end,
+        'dispositius_n', (select count(*) from public.dispositius d join public.alumnes a on a.id = d.alumne_id
+                           where a.curs_id = c.id and d.estat = 'actiu'),
+        'assist_mitjana', case when 'assist_mitjana' = any(v_cols) then
+          (select round(avg((t.x->>'pct_assistencia')::numeric))::int
+             from (select interna.resum_totals(a.id, null, null) as x
+                     from public.alumnes a where a.curs_id = c.id and a.estat = 'actiu') t
+            where (t.x->>'dies_lectius')::int > 0) end,
+        'creat_el', interna.dia_madrid(c.creat_el)
+      ) as tot) ff
+      cross join lateral (select jsonb_object_agg(k.key, k.value) as fila
+                          from jsonb_each(ff.tot) k where k.key = any(v_cols)) pf
+      where (cardinality(v_cursos) = 0 or c.id = any(v_cursos))
+        and (v_actiu is null or c.actiu = (v_actiu = 'si'))
+      order by c.nom
+      limit v_max + 1
+    ) s;
+
+  else -- formadors (només administradors, comprovat dalt)
+    v_pin := false;
+    select coalesce(jsonb_agg(s.fila order by s.nom), '[]'::jsonb) into v_files
+    from (
+      select fo.nom, pf.fila
+      from public.formadors fo
+      cross join lateral (select jsonb_build_object(
+        'nom', fo.nom, 'email', fo.email, 'rol', fo.rol, 'actiu', fo.actiu,
+        'creat_el', interna.dia_madrid(fo.creat_el),
+        'darrer_acces', to_char(fo.darrer_acces at time zone 'Europe/Madrid', 'YYYY-MM-DD HH24:MI'),
+        'ha_entrat', (fo.user_id is not null),
+        'marques_creades', (select count(*) from public.fitxatges x where x.creat_per = fo.id),
+        'avisos_revisats', (select count(*) from public.avisos av where av.revisat_per = fo.id)
+      ) as tot) ff
+      cross join lateral (select jsonb_object_agg(k.key, k.value) as fila
+                          from jsonb_each(ff.tot) k where k.key = any(v_cols)) pf
+      where (v_actiu is null or fo.actiu = (v_actiu = 'si'))
+      order by fo.nom
       limit v_max + 1
     ) s;
   end if;
@@ -2080,10 +2299,317 @@ end $$;
 revoke execute on function public.f_informe(text, text[], jsonb) from public, anon;
 revoke execute on function public.f_informe_plantilla_desar(text, text, jsonb) from public, anon;
 revoke execute on function public.f_informe_plantilla_esborrar(uuid) from public, anon;
+revoke execute on function public.f_informe_plantilla_compartir(uuid, boolean) from public, anon;
 revoke execute on function interna.talla_json(jsonb, int) from public, anon, authenticated;
 grant execute on function public.f_informe(text, text[], jsonb) to authenticated;
 grant execute on function public.f_informe_plantilla_desar(text, text, jsonb) to authenticated;
 grant execute on function public.f_informe_plantilla_esborrar(uuid) to authenticated;
+grant execute on function public.f_informe_plantilla_compartir(uuid, boolean) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 8c. Diagnòstic del sistema (25.Diagnostic.sql, DEC-143 a DEC-146)
+-- ---------------------------------------------------------------------
+create table if not exists public.esquema_versions (
+  clau text primary key,
+  descripcio text not null,
+  origen text not null default 'script' check (origen in ('script','detectada')),
+  aplicat_el timestamptz not null default now()
+);
+alter table public.esquema_versions enable row level security;
+revoke all on public.esquema_versions from anon, authenticated;   -- cap política: només f_diagnostic()
+
+create or replace function interna.anota_versio(p_clau text, p_descripcio text) returns void
+language sql volatile security definer set search_path = public, pg_temp as $$
+  insert into public.esquema_versions (clau, descripcio, origen, aplicat_el)
+  values (p_clau, p_descripcio, 'script', now())
+  on conflict (clau) do update set descripcio = excluded.descripcio, origen = 'script', aplicat_el = now()
+$$;
+
+-- Sondes: existeix una funció de public / una columna / una restricció?
+create or replace function interna.te_funcio(p_nom text) returns boolean
+language sql stable set search_path = pg_catalog, pg_temp as $$
+  select exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = p_nom)
+$$;
+create or replace function interna.te_columna(p_taula text, p_columna text) returns boolean
+language sql stable set search_path = pg_catalog, pg_temp as $$
+  select exists (select 1 from pg_attribute a
+                  where a.attrelid = to_regclass('public.' || p_taula) and a.attname = p_columna and not a.attisdropped)
+$$;
+
+-- Migracions que fan canvis d'esquema (els scripts de dades —06, 08, 11, 18, 19— no hi surten)
+create or replace function interna.migracions_esperades()
+returns table (clau text, descripcio text, detectada boolean)
+language sql stable security definer set search_path = public, interna, pg_temp as $$
+  select * from (values
+    ('02.Esquema',            'Esquema base',                         interna.te_funcio('f_sessio')),
+    ('13.Compte',             'El meu compte',                        interna.te_funcio('f_compte_desar')),
+    ('14.CalendariAlumnes',   'Calendari i alumnes',                  interna.te_funcio('f_festiu_interval')),
+    ('15.ColorsCalendari',    'Colors del calendari',                 interna.te_columna('periodes', 'mostra_nom')),
+    ('16.AlumnesIndependents','Alumnes independents i PIN consultable', interna.te_columna('alumne_pin', 'pin_xifrat') and interna.te_funcio('f_alumne_pin_veure')),
+    ('17.BaixaIEsborrar',     'Baixa sense accés i eliminació',       interna.te_columna('alumnes', 'sense_acces')),
+    ('20.AvuiEquipIDia',      'Registre diari, equip i dia',          interna.te_funcio('f_dia_info') and interna.te_columna('fitxatges', 'equip')),
+    ('21.PaletaCalendari',    'Paleta tancada del calendari',         exists (select 1 from pg_constraint where conname = 'periodes_color_paleta')),
+    ('22.Incidencies',        'Incidències de Marcatge',              interna.te_funcio('f_incidencies')),
+    ('23.ImportaPin',         'Importació amb PIN derivat',           to_regprocedure('interna.separa_linia(text)') is not null),
+    ('24.Informes',           'Generador d''informes (A i B)',        interna.te_funcio('f_informe') and to_regclass('public.informe_plantilles') is not null),
+    ('25.Diagnostic',         'Diagnòstic del sistema',               interna.te_funcio('f_diagnostic')),
+    ('26.InformesC',          'Generador d''informes (C)',            interna.te_funcio('f_informe_plantilla_compartir'))
+  ) v(clau, descripcio, detectada)
+$$;
+
+-- Les migracions anteriors que ja s'havien aplicat sense anotar-se queden com a «detectades»
+insert into public.esquema_versions (clau, descripcio, origen, aplicat_el)
+select m.clau, m.descripcio, 'detectada', now()
+from interna.migracions_esperades() m
+where m.detectada and m.clau < '25' and not exists (select 1 from public.esquema_versions v where v.clau = m.clau);
+
+-- Una fila de resultat
+create or replace function interna.diag_fila(p_id text, p_grup text, p_titol text, p_estat text,
+                                             p_detall text default null, p_accio text default null)
+returns jsonb language sql stable as $$
+  select jsonb_strip_nulls(jsonb_build_object('id', p_id, 'grup', p_grup, 'titol', p_titol, 'estat', p_estat,
+                                               'detall', p_detall, 'accio', p_accio))
+$$;
+
+-- Plural català senzill per als detalls
+create or replace function interna.diag_n(p_n bigint, p_singular text, p_plural text) returns text
+language sql stable as $$ select p_n || ' ' || case when p_n = 1 then p_singular else p_plural end $$;
+
+-- ---------------------------------------------------------------------
+-- f_diagnostic() · només administradors · només lectura
+-- Torna {generat, versio_esquema, proves: [{id, grup, titol, estat, detall?, accio?}]}
+-- ---------------------------------------------------------------------
+create or replace function public.f_diagnostic() returns jsonb
+language plpgsql volatile security definer set search_path = public, interna, extensions, pg_temp as $$
+declare
+  v jsonb := '[]'::jsonb;
+  v_cfg public.config%rowtype;
+  v_avui date := interna.dia_madrid(interna.ara());
+  v_n bigint; v_m bigint; v_txt text; v_ver text;
+  v_actiu boolean; v_sched text; v_estat text; v_quan timestamptz;
+  v_mida bigint; v_lim constant bigint := 500 * 1024 * 1024;
+  v_pct int;
+begin
+  perform interna.exigeix_admin();
+  select * into v_cfg from public.config c where c.id = 1;
+
+  -- ===== ESQUEMA =====
+  select string_agg(m.clau, ', ' order by m.clau) into v_txt from interna.migracions_esperades() m where not m.detectada;
+  if v_txt is null then
+    v := v || interna.diag_fila('ES01', 'esquema', 'Totes les migracions són aplicades', 'ok',
+      (select count(*) || ' migracions comprovades pels objectes que creen.' from interna.migracions_esperades()));
+  else
+    v := v || interna.diag_fila('ES01', 'esquema', 'Falten migracions per executar', 'er', 'Falten: ' || v_txt || '.',
+      'Executa al SQL Editor, per ordre numèric, els fitxers que falten (o 02.Esquema.sql sencer).');
+  end if;
+
+  select e.clau into v_ver from public.esquema_versions e
+   order by split_part(e.clau, '.', 1)::int desc limit 1;
+  v := v || case when v_ver is null
+    then interna.diag_fila('ES02', 'esquema', 'Versió de l''esquema', 'av', 'Cap versió anotada.', 'Executa 25.Diagnostic.sql.')
+    else interna.diag_fila('ES02', 'esquema', 'Versió de l''esquema', 'info',
+           'Última anotada: ' || v_ver || ' (' || to_char((select e.aplicat_el from public.esquema_versions e where e.clau = v_ver) at time zone 'Europe/Madrid', 'DD/MM/YYYY HH24:MI') || ').') end;
+
+  -- ===== SEGURETAT (equivalent a 08.Verificacio.sql, sobre TOTES les taules de public) =====
+  select string_agg(c.relname, ', ' order by c.relname) into v_txt
+    from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p') and not c.relrowsecurity;
+  v := v || case when v_txt is null
+    then interna.diag_fila('SE01', 'seguretat', 'RLS activada a totes les taules', 'ok')
+    else interna.diag_fila('SE01', 'seguretat', 'Taules sense RLS', 'er', v_txt, 'Executa 02.Esquema.sql: l''esquema activa RLS a cada taula.') end;
+
+  select string_agg(c.relname, ', ' order by c.relname) into v_txt
+    from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p')
+     and has_table_privilege('anon', c.oid, 'select,insert,update,delete,truncate');
+  v := v || case when v_txt is null
+    then interna.diag_fila('SE02', 'seguretat', 'El rol anònim no té cap privilegi de taula', 'ok')
+    else interna.diag_fila('SE02', 'seguretat', 'El rol anònim té privilegis de taula', 'er', v_txt, 'Executa 02.Esquema.sql (secció 9, seguretat).') end;
+
+  select string_agg(c.relname, ', ' order by c.relname) into v_txt
+    from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p')
+     and has_table_privilege('authenticated', c.oid, 'insert,update,delete,truncate');
+  v := v || case when v_txt is null
+    then interna.diag_fila('SE03', 'seguretat', 'Cap taula és escrivible directament per l''API', 'ok', 'Tot s''escriu per RPC.')
+    else interna.diag_fila('SE03', 'seguretat', 'Taules escrivibles directament', 'er', v_txt, 'Executa 02.Esquema.sql (secció 9, seguretat).') end;
+
+  v := v || case
+    when has_table_privilege('authenticated', 'public.alumne_pin', 'select')
+      or has_column_privilege('authenticated', 'public.alumne_pin', 'pin_hash', 'select')
+      or has_column_privilege('anon', 'public.alumne_pin', 'pin_hash', 'select')
+      or has_column_privilege('authenticated', 'public.dispositius', 'token_hash', 'select')
+      or has_table_privilege('authenticated', 'public.alumnes', 'select')
+    then interna.diag_fila('SE04', 'seguretat', 'Dades secretes llegibles des de l''API', 'er',
+           'PIN, token de dispositiu o lectura d''alumnes per taula.', 'Executa 02.Esquema.sql (secció 9, seguretat).')
+    else interna.diag_fila('SE04', 'seguretat', 'PIN i tokens de dispositiu inaccessibles', 'ok', 'alumne_pin, token_hash i alumnes (per columnes) correctes.') end;
+
+  select string_agg(p.proname, ', ' order by p.proname) into v_txt
+    from pg_proc p where p.pronamespace = 'public'::regnamespace and has_function_privilege('anon', p.oid, 'execute')
+     and not (p.proname = 'config_publica' or p.proname like 'alumne\_%');
+  v := v || case when v_txt is null
+    then interna.diag_fila('SE05', 'seguretat', 'Només config_publica i alumne_* són executables per anònims', 'ok')
+    else interna.diag_fila('SE05', 'seguretat', 'Funcions obertes al rol anònim', 'er', v_txt,
+           'Executa: revoke execute on function public.<nom>(…) from public, anon;  (o 02.Esquema.sql sencer).') end;
+
+  select string_agg(p.proname, ', ' order by p.proname) into v_txt
+    from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'f\_%'
+     and not has_function_privilege('authenticated', p.oid, 'execute');
+  v := v || case when v_txt is null
+    then interna.diag_fila('SE06', 'seguretat', 'Totes les f_* són executables pels formadors', 'ok')
+    else interna.diag_fila('SE06', 'seguretat', 'f_* que els formadors no poden executar', 'er', v_txt,
+           'Executa: grant execute on function public.<nom>(…) to authenticated;  (o 02.Esquema.sql sencer).') end;
+
+  v := v || case
+    when has_schema_privilege('anon', 'interna', 'usage')
+      or exists (select 1 from pg_proc p where p.pronamespace = 'interna'::regnamespace and has_function_privilege('anon', p.oid, 'execute'))
+    then interna.diag_fila('SE07', 'seguretat', 'L''esquema interna és accessible per anònims', 'er', null, 'Executa 02.Esquema.sql (secció 9, seguretat).')
+    else interna.diag_fila('SE07', 'seguretat', 'L''esquema interna està tancat als anònims', 'ok') end;
+
+  select count(*) into v_n from pg_policies where schemaname = 'public' and cmd <> 'SELECT';
+  select count(*) into v_m from pg_policies where schemaname = 'public' and tablename in ('alumne_pin', 'esquema_versions');
+  v := v || case when v_n = 0 and v_m = 0
+    then interna.diag_fila('SE08', 'seguretat', 'Només hi ha polítiques de lectura (RLS)', 'ok', 'alumne_pin i esquema_versions sense cap política.')
+    else interna.diag_fila('SE08', 'seguretat', 'Polítiques inesperades', 'er',
+           interna.diag_n(v_n, 'política d''escriptura', 'polítiques d''escriptura') || ' i ' || interna.diag_n(v_m, 'política en taules tancades', 'polítiques en taules tancades') || '.',
+           'Revisa les polítiques a Database > Policies.') end;
+
+  select count(*) into v_n from pg_trigger where tgrelid = 'auth.users'::regclass and not tgisinternal and tgname in ('auth_bloqueja_alta', 'auth_enllaca');
+  select count(*) into v_m from pg_extension e join pg_namespace n on n.oid = e.extnamespace
+   where e.extname in ('pgcrypto', 'unaccent') and n.nspname = 'extensions';
+  v := v || case when v_n = 2 and v_m = 2 and not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public')
+    then interna.diag_fila('SE09', 'seguretat', 'Disparadors d''Auth, extensions i Realtime', 'ok', 'Llista tancada de formadors activa; cap taula a Realtime.')
+    else interna.diag_fila('SE09', 'seguretat', 'Disparadors d''Auth, extensions o Realtime incorrectes', 'er',
+           'Disparadors d''Auth: ' || v_n || '/2 · extensions: ' || v_m || '/2.', 'Executa 02.Esquema.sql sencer i torna a mirar.') end;
+
+  v := v || case when to_regprocedure('public.diag_capcaleres()') is null
+    then interna.diag_fila('SE10', 'seguretat', 'Funció temporal diag_capcaleres esborrada', 'ok')
+    else interna.diag_fila('SE10', 'seguretat', 'Encara existeix public.diag_capcaleres()', 'av',
+           'Era una funció temporal de la prova de xarxa del centre.', 'Al SQL Editor: drop function public.diag_capcaleres();') end;
+
+  -- ===== CRON =====
+  if not exists (select 1 from pg_extension where extname = 'pg_cron') then
+    v := v || interna.diag_fila('CR01', 'cron', 'pg_cron no està instal·lat', 'er', 'No hi ha manteniment diari.', 'Activa pg_cron a Database > Extensions i torna a executar el bloc de la secció 8 de 02.Esquema.sql.');
+  else
+    begin
+      execute 'select active, schedule from cron.job where jobname = $1' into v_actiu, v_sched using 'manteniment_diari';
+      v := v || case
+        when v_actiu is null then interna.diag_fila('CR01', 'cron', 'Falta el job manteniment_diari', 'er', null, 'Torna a executar el bloc de la secció 8 de 02.Esquema.sql.')
+        when not v_actiu then interna.diag_fila('CR01', 'cron', 'El job manteniment_diari és inactiu', 'er', 'Horari: ' || v_sched, 'Torna a executar el bloc de la secció 8 de 02.Esquema.sql.')
+        else interna.diag_fila('CR01', 'cron', 'Job manteniment_diari actiu', 'ok', 'Horari (UTC): ' || v_sched) end;
+      if v_actiu then
+        execute 'select d.status, d.start_time from cron.job_run_details d join cron.job j on j.jobid = d.jobid
+                  where j.jobname = $1 order by d.start_time desc limit 1' into v_estat, v_quan using 'manteniment_diari';
+        v := v || case
+          when v_estat is null then interna.diag_fila('CR02', 'cron', 'El manteniment encara no s''ha executat', 'info', 'Surt cada dia a les 03:30 UTC.')
+          when v_estat <> 'succeeded' then interna.diag_fila('CR02', 'cron', 'L''última execució del manteniment ha fallat', 'er',
+                 'Estat: ' || v_estat || ' · ' || to_char(v_quan at time zone 'Europe/Madrid', 'DD/MM/YYYY HH24:MI'), 'Mira Database > Cron > manteniment_diari > Run history.')
+          when v_quan < interna.ara() - interval '36 hours' then interna.diag_fila('CR02', 'cron', 'L''últim manteniment és de fa més de 36 hores', 'av',
+                 to_char(v_quan at time zone 'Europe/Madrid', 'DD/MM/YYYY HH24:MI'), 'Si el projecte ha estat pausat, restaura''l; sinó revisa el job.')
+          else interna.diag_fila('CR02', 'cron', 'Última execució correcta del manteniment', 'ok', to_char(v_quan at time zone 'Europe/Madrid', 'DD/MM/YYYY HH24:MI')) end;
+      end if;
+    exception when others then
+      v := v || interna.diag_fila('CR01', 'cron', 'No s''ha pogut llegir pg_cron', 'av', left(sqlerrm, 120));
+    end;
+  end if;
+
+  -- ===== CONFIGURACIÓ =====
+  v := v || case when length(v_cfg.token_porta) = 36 and length(v_cfg.token_pc) = 36 and v_cfg.token_porta <> v_cfg.token_pc
+    then interna.diag_fila('CF01', 'config', 'Tokens del QR i del PC vàlids i diferents', 'ok')
+    else interna.diag_fila('CF01', 'config', 'Tokens del QR o del PC incorrectes', 'er', null, 'A Configuració, regenera els dos tokens.') end;
+
+  v_n := coalesce(cardinality(v_cfg.xarxes_centre), 0);
+  v := v || case
+    when v_cfg.mode_xarxa = 'bloquejar' and v_n = 0 then interna.diag_fila('CF02', 'config', 'Mode «bloquejar» sense cap xarxa del centre', 'er',
+           'Ningú no podria marcar.', 'A Configuració, afegeix la xarxa del centre o torna a «marcar».')
+    when v_n = 0 then interna.diag_fila('CF02', 'config', 'Cap xarxa del centre configurada', 'av',
+           'El camp «Lloc» dels marcatges sortirà sempre «desconegut».', 'Des d''un PC del centre: Configuració > «Afegeix la meva IP actual».')
+    else interna.diag_fila('CF02', 'config', 'Xarxa del centre configurada', 'ok', 'Mode «' || v_cfg.mode_xarxa || '» · ' || interna.diag_n(v_n, 'xarxa', 'xarxes') || '.') end;
+
+  select count(*) into v_n from public.formadors f where f.actiu and f.rol = 'admin' and f.user_id is not null;
+  v := v || case
+    when v_n = 0 then interna.diag_fila('CF03', 'config', 'Cap administrador actiu amb accés', 'er', null, 'Reactiva un administrador des del SQL Editor (formadors.actiu).')
+    when v_n = 1 then interna.diag_fila('CF03', 'config', 'Només hi ha un administrador amb accés', 'av', 'Si perd l''accés no hi ha qui el recuperi.', 'A Formadors, dona el rol d''administrador a una segona persona.')
+    else interna.diag_fila('CF03', 'config', 'Administradors amb accés', 'ok', v_n || ' administradors actius.') end;
+
+  select count(*) into v_n from public.formadors f
+   where f.actiu and not exists (select 1 from unnest(v_cfg.domini_formadors) d where f.email like '%@' || d);
+  v := v || case when v_n = 0
+    then interna.diag_fila('CF04', 'config', 'Tots els formadors actius són del domini permès', 'ok', 'Domini: ' || array_to_string(v_cfg.domini_formadors, ', ') || '.')
+    else interna.diag_fila('CF04', 'config', 'Formadors actius amb correu fora del domini', 'av', interna.diag_n(v_n, 'formador', 'formadors') || '.', 'Revisa-ho a Formadors.') end;
+
+  v := v || interna.diag_fila('CF05', 'config', 'Retenció i purga', 'info',
+    'Retenció ' || v_cfg.retencio_mesos || ' mesos · purga automàtica ' || case when v_cfg.purga_activa then 'activada' else 'desactivada (les dades no caduquen)' end || '.');
+
+  -- ===== DADES =====
+  select (select count(*) from public.cursos where nom in ('Curs de prova', 'Curs Demo (30 dies)'))
+       + (select count(*) from public.alumnes where nom = 'Alumne Prova' or nom like 'Demo %') into v_n;
+  v := v || case when v_n = 0
+    then interna.diag_fila('DA01', 'dades', 'Cap dada de prova', 'ok')
+    else interna.diag_fila('DA01', 'dades', 'Hi ha dades de prova', 'av', interna.diag_n(v_n, 'curs o alumne', 'cursos o alumnes') || ' de prova (Curs de prova, Curs Demo, Alumne Prova, Demo …).',
+           'Abans d''obrir l''app als alumnes: 18.NetejaProves.sql.') end;
+
+  select string_agg(c.nom, ', ' order by c.nom) into v_txt from public.cursos c
+   where c.actiu and not exists (select 1 from public.periodes p where p.curs_id = c.id);
+  v := v || case when v_txt is null
+    then interna.diag_fila('DA02', 'dades', 'Tots els cursos actius tenen calendari', 'ok')
+    else interna.diag_fila('DA02', 'dades', 'Cursos actius sense cap període', 'er', v_txt || '. Sense períodes no es pot marcar.', 'Calendari > Períodes del curs.') end;
+
+  select count(*) into v_n from public.alumnes a
+   where a.estat = 'actiu' and not exists (select 1 from public.alumne_pin p where p.alumne_id = a.id);
+  v := v || case when v_n = 0
+    then interna.diag_fila('DA03', 'dades', 'Tots els alumnes actius tenen PIN', 'ok')
+    else interna.diag_fila('DA03', 'dades', 'Alumnes actius sense PIN', 'av', interna.diag_n(v_n, 'alumne', 'alumnes') || ' no podran vincular-se.', 'A la fitxa de l''alumne, genera un PIN.') end;
+
+  select count(*) filter (where a.curs_id is null), count(*) filter (where a.data_inici is null) into v_n, v_m
+    from public.alumnes a where a.estat = 'actiu';
+  v := v || case when v_n = 0 and v_m = 0
+    then interna.diag_fila('DA04', 'dades', 'Tots els alumnes actius tenen curs i data d''inici', 'ok')
+    else interna.diag_fila('DA04', 'dades', 'Alumnes actius incomplets', 'av',
+           interna.diag_n(v_n, 'alumne sense curs', 'alumnes sense curs') || ' · ' || interna.diag_n(v_m, 'sense data d''inici', 'sense data d''inici') || '.', 'Completa-ho a la fitxa de l''alumne.') end;
+
+  select count(*) into v_n from (
+    select f.tipus, lag(f.tipus) over (partition by f.alumne_id, f.dia order by f.moment, f.id) as ant
+      from public.fitxatges f where not f.anulat) x
+   where (x.ant is null and x.tipus <> 'ENTRADA') or x.ant = x.tipus;
+  v := v || case when v_n = 0
+    then interna.diag_fila('DA05', 'dades', 'Marcatges amb la seqüència E, S, E, S correcta', 'ok')
+    else interna.diag_fila('DA05', 'dades', 'Marcatges fora de seqüència', 'er', interna.diag_n(v_n, 'marca trenca', 'marques trenquen') || ' l''alternança entrada/sortida d''un dia.', 'Corregeix-ho a l''Historial de Marcatges (anul·la o crea la marca que falta).') end;
+
+  select count(*) into v_n from public.fitxatges f where f.moment > interna.ara() + interval '5 minutes';
+  v := v || case when v_n = 0
+    then interna.diag_fila('DA06', 'dades', 'Cap marcatge amb data futura', 'ok')
+    else interna.diag_fila('DA06', 'dades', 'Marcatges amb data futura', 'er', interna.diag_n(v_n, 'marca', 'marques') || '.', 'Anul·la-les a l''Historial de Marcatges.') end;
+
+  select count(*) into v_n from (
+    select d.alumne_id from public.dispositius d where d.estat = 'actiu' group by d.alumne_id having count(*) > v_cfg.dispositius_max) x;
+  v := v || case when v_n = 0
+    then interna.diag_fila('DA07', 'dades', 'Dispositius per alumne dins del límit', 'ok', 'Màxim ' || v_cfg.dispositius_max || '.')
+    else interna.diag_fila('DA07', 'dades', 'Alumnes amb massa dispositius', 'er', interna.diag_n(v_n, 'alumne supera', 'alumnes superen') || ' el màxim de ' || v_cfg.dispositius_max || '.', 'Desvincula els sobrants a la fitxa de l''alumne.') end;
+
+  select count(*) into v_n from public.avisos a where a.estat = 'nou' and a.creat_el < interna.ara() - interval '7 days';
+  v := v || case when v_n = 0
+    then interna.diag_fila('DA08', 'dades', 'Cap avís pendent de fa més de 7 dies', 'ok')
+    else interna.diag_fila('DA08', 'dades', 'Avisos pendents de fa més de 7 dies', 'av', interna.diag_n(v_n, 'avís', 'avisos') || ' sense revisar.', 'Avisos > Pendents.') end;
+
+  select count(*) into v_n from public.f_incidencies(null);
+  v := v || interna.diag_fila('DA09', 'dades', 'Incidències de Marcatge pendents', 'info', v_n::text || '.');
+
+  select count(*) into v_n from public.formadors f where f.actiu and f.user_id is null;
+  v := v || interna.diag_fila('DA10', 'dades', 'Formadors que encara no han entrat mai', 'info', v_n::text || '.');
+
+  v_mida := pg_database_size(current_database());
+  v_pct := round(100.0 * v_mida / v_lim);
+  v := v || interna.diag_fila('DA11', 'dades', 'Espai de la base de dades', case when v_pct >= 85 then 'er' when v_pct >= 60 then 'av' else 'ok' end,
+    round(v_mida / 1048576.0, 1) || ' MB (' || v_pct || ' % de 500 MB, referència del pla gratuït) · '
+      || (select count(*) from public.fitxatges) || ' marcatges · ' || (select count(*) from public.auditoria) || ' registres d''auditoria.',
+    case when v_pct >= 60 then 'Activa la purga a Configuració (retenció) o retalla l''auditoria.' end);
+
+  return jsonb_build_object('generat', interna.ara(), 'versio_esquema', v_ver, 'proves', v);
+end $$;
+
+revoke execute on function public.f_diagnostic() from public, anon;
+grant execute on function public.f_diagnostic() to authenticated;
+revoke execute on function interna.anota_versio(text, text), interna.te_funcio(text), interna.te_columna(text, text),
+  interna.migracions_esperades(), interna.diag_fila(text, text, text, text, text, text), interna.diag_n(bigint, text, text)
+  from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------
 -- 9. Seguretat: RLS + privilegis (deny by default)
@@ -2150,5 +2676,8 @@ begin
     end if;
   end loop;
 end $$;
+
+-- Aquest fitxer ja inclou totes les migracions: queden anotades com a aplicades
+select interna.anota_versio(m.clau, m.descripcio) from interna.migracions_esperades() m;
 
 -- Fi de 02.Esquema.sql

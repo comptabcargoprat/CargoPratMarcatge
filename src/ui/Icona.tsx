@@ -7,6 +7,7 @@ export type NomIcona =
   | 'esquerra' | 'dreta' | 'enrere'
   | 'qr' | 'marcatges' | 'ordenaAsc' | 'ordenaDesc' | 'ordena'
   | 'entra' | 'assistit' | 'absent' | 'cerca' | 'baixa' | 'amunt' | 'menu' | 'mes' | 'sol' | 'lluna' | 'plega' | 'desplega' | 'filtre' | 'mobil' | 'mobilNo' | 'imprimeix'
+  | 'diagnostic' | 'excel' | 'comparteix' | 'copia'
 
 const LUCIDE_DE: Record<NomIcona, string> = {
   ok: 'check', punt: 'circle', rellotge: 'clock', alerta: 'triangle-alert', espera: 'hourglass', info: 'info', tanca: 'x', calendari: 'calendar-days',
@@ -16,6 +17,7 @@ const LUCIDE_DE: Record<NomIcona, string> = {
   qr: 'qr-code', marcatges: 'history', ordenaAsc: 'arrow-up', ordenaDesc: 'arrow-down', ordena: 'arrow-up-down',
   entra: 'log-in', assistit: 'user-check', absent: 'user-x', cerca: 'search', baixa: 'chevron-down', amunt: 'chevron-up', menu: 'menu', mes: 'ellipsis',
   sol: 'sun', lluna: 'moon', plega: 'panel-left-close', desplega: 'panel-left-open', filtre: 'funnel', mobil: 'smartphone', mobilNo: 'smartphone-slash', imprimeix: 'printer',
+  diagnostic: 'activity', excel: 'file-spreadsheet', comparteix: 'share-2', copia: 'copy',
 }
 
 export function Icona({ nom, className = 'h-4 w-4' }: { nom: NomIcona; className?: string }) {

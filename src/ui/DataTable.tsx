@@ -106,7 +106,7 @@ function MenuColumna({ titol, ordre, onOrdre, valors, triats, onFiltre, ancora, 
 
 /** Taula a escriptori, targetes a mòbil. Cada taula té cerca pròpia i, a cada columna, ordre i filtre per valors (com a Excel). */
 /** `imprimible`: afegeix el botó «Imprimeix», que imprimeix exactament el que es veu (cerca, filtres i ordre inclosos). */
-export type Imprimible = { titol: string; subtitol?: string; confidencial?: boolean }
+export type Imprimible = { titol: string; subtitol?: string; confidencial?: boolean; /** Gràfics que s'imprimeixen abans de la taula (opcional). */ grafics?: ReactNode }
 
 export function DataTable<T>({ columnes, files, id, cerca = true, etiqueta, imprimible, accionsBarra }: { columnes: Columna<T>[]; files: T[]; id: (f: T) => string; cerca?: boolean; etiqueta?: string; imprimible?: Imprimible; accionsBarra?: (visibles: T[]) => ReactNode }) {
   const idCerca = useId()
@@ -275,7 +275,7 @@ export function DataTable<T>({ columnes, files, id, cerca = true, etiqueta, impr
         )
       })() : null}
 
-      {imp ? <MotorImpressio dades={imp} onTanca={() => setImp(null)} /> : null}
+      {imp ? <MotorImpressio dades={imp} grafics={imprimible?.grafics} onTanca={() => setImp(null)} /> : null}
 
       {filtresMobil ? (
         <Modal obert titol={ca.taula.filtres} onTanca={() => setFiltresMobil(false)}>

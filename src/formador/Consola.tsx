@@ -19,6 +19,7 @@ import Avisos from './Avisos'
 import Informes from './Informes'
 import Formadors from './Formadors'
 import Auditoria from './Auditoria'
+import Diagnostic from './Diagnostic'
 
 type Item = ItemNav
 const ITEMS: Item[] = [
@@ -34,6 +35,7 @@ const ITEMS: Item[] = [
   { ruta: 'formadors', clau: 'formadors', icona: 'formadors', grup: 'gestio', admin: true },
   { ruta: 'configuracio', clau: 'configuracio', icona: 'configuracio', grup: 'sistema' },
   { ruta: 'auditoria', clau: 'auditoria', icona: 'auditoria', grup: 'sistema', admin: true },
+  { ruta: 'diagnostic', clau: 'diagnostic', icona: 'diagnostic', grup: 'sistema', admin: true },
   { ruta: 'compte', clau: 'compte', icona: 'compte', grup: 'sistema' },
 ]
 
@@ -73,6 +75,7 @@ export default function Consola() {
         <Route path="informes" element={<Informes />} />
         <Route path="formadors" element={esAdmin ? <Formadors /> : <Navigate to="/formador/avui" replace />} />
         <Route path="auditoria" element={esAdmin ? <Auditoria /> : <Navigate to="/formador/avui" replace />} />
+        <Route path="diagnostic" element={esAdmin ? <Diagnostic /> : <Navigate to="/formador/avui" replace />} />
         <Route path="*" element={<Navigate to="avui" replace />} />
       </Routes>
   )
