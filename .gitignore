@@ -5,24 +5,24 @@ dist/
 *.log
 *.tsbuildinfo
 
-# Variables de entorno (ignora TODOS los .env.*, pero permite subir .env.example)
-.env
-.env.*
-!.env.example
+# Entorno: solo lo local/secreto; .env.production y .env.example SÍ se suben
+.env.local
+.env.*.local
 
-# Supabase CLI (archivos temporales locales con IDs/tokens de enlace)
+# Supabase CLI
 supabase/.temp/
 supabase/.branches/
 
-# Carpeta local privada y posibles archivos con datos reales
+# Privado y entregas
 _privado/
 *.csv
 *.xlsx
 *.xls
 *.bak
 *.dump
+*.zip
 
-# Sistema operativo y editores
+# SO y editores
 .DS_Store
 Thumbs.db
 .vscode/
