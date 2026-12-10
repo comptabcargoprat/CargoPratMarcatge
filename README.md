@@ -2,7 +2,7 @@
 
 App de marcatge (fitxatge) d'entrada/sortida d'alumnes · SEFED · Cargo Prat SAS.
 Vite + React + TypeScript + Tailwind v4 a GitHub Pages; backend a Supabase (UE).
-Documentació a `docs/` (`00.Context.md` primer); SQL a `supabase/`.
+Documentació a `docs/` (`05.Decisions.md` primer); SQL a `supabase/`.
 
 ## Desenvolupament
 ```

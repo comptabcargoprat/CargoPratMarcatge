@@ -36,14 +36,22 @@ $$;
 -- Fixture: admin autenticat, curs, calendari
 -- ---------------------------------------------------------------------
 do $$
-declare v_uid uuid;
+declare v_uid uuid; v_email text;
 begin
+  -- Correu de l'administrador: el del primer admin actiu de la base; si no n'hi ha (base nova), un de prova
+  -- que només existeix dins la transacció (es reverteix al final). Així el repositori no porta cap correu real.
+  v_email := (select email from public.formadors where rol = 'admin' and actiu order by creat_el, email limit 1);
+  if v_email is null then
+    v_email := 'admin.prova@exemple.invalid';
+    insert into public.formadors (email, nom, rol) values (v_email, 'Admin de prova', 'admin');
+  end if;
+  perform set_config('cpm.admin_email', v_email, true);
   -- A Supabase real l'usuari pot existir ja: s'esborra DINS la transacció (es reverteix al final)
-  delete from auth.users where email in ('o.vega.gonzalez@elprat.cat', 'intrus@exemple.com');
-  insert into auth.users (id, email) values (gen_random_uuid(), 'o.vega.gonzalez@elprat.cat') returning id into v_uid;
+  delete from auth.users where email in (v_email, 'intrus@exemple.com');
+  insert into auth.users (id, email) values (gen_random_uuid(), v_email) returning id into v_uid;
   perform set_config('request.jwt.claim.sub', v_uid::text, true);
   perform set_config('request.jwt.claims', json_build_object('sub', v_uid, 'role', 'authenticated')::text, true);
-  assert (select user_id from public.formadors where email = 'o.vega.gonzalez@elprat.cat') = v_uid, 'enllaç auth->formador';
+  assert (select user_id from public.formadors where email = v_email) = v_uid, 'enllaç auth->formador';
   begin
     insert into auth.users (id, email) values (gen_random_uuid(), 'intrus@exemple.com');
     raise exception 'FALLA: s''ha deixat registrar un correu no autoritzat';
@@ -574,7 +582,7 @@ begin
   select * into r from interna.resum_dies(a, '2026-11-09', '2026-11-09');
   assert r.minuts_ordinaris = 360 and not r.sense_sortida and r.saldo_minuts = 0, 'D-4 correcció';
   assert (select count(*) from public.fitxatges where id = v_id and origen = 'formador' and creat_per is not null) = 1, 'origen formador';
-  assert exists (select 1 from public.auditoria where taula = 'fitxatges' and accio = 'INSERT' and usuari_email = 'o.vega.gonzalez@elprat.cat'), 'auditoria';
+  assert exists (select 1 from public.auditoria where taula = 'fitxatges' and accio = 'INSERT' and usuari_email = current_setting('cpm.admin_email')), 'auditoria';
   begin
     perform public.f_fitxatge_crear(a, 'SORTIDA', '2026-11-09 15:00+01', 'x');
     raise exception 'FALLA alternança';
@@ -737,7 +745,7 @@ begin
   r := public.f_informe('formadors', array['nom','email','rol','actiu','marques_creades','avisos_revisats','ha_entrat'], '{}');
   assert (r->>'total')::int = (select count(*) from public.formadors), 'INFC4 formadors ' || r::text;
   -- un formador (no admin) no pot llistar formadors
-  update public.formadors set rol = 'formador' where email = 'o.vega.gonzalez@elprat.cat';
+  update public.formadors set rol = 'formador' where email = current_setting('cpm.admin_email');
   begin perform public.f_informe('formadors', array['nom'], '{}'); raise exception 'FALLA INFC4b';
   exception when sqlstate '42501' then null; end;
   r := public.f_informe('cursos', array['nom'], '{}');           -- la resta d'entitats sí
@@ -746,7 +754,7 @@ begin
   v_pl := public.f_informe_plantilla_desar('Plantilla de curs', 'cursos', '{"columnes":["nom"]}');
   begin perform public.f_informe_plantilla_compartir(v_pl, true); raise exception 'FALLA INFC5b';
   exception when sqlstate '42501' then null; end;
-  update public.formadors set rol = 'admin' where email = 'o.vega.gonzalez@elprat.cat';
+  update public.formadors set rol = 'admin' where email = current_setting('cpm.admin_email');
   raise notice 'OK INFC4, DIA2';
 
   assert (select not compartida from public.informe_plantilles where id = v_pl), 'INFC5 per defecte no és compartida';

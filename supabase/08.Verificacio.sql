@@ -76,9 +76,8 @@ c(prova, ok) as (
     (select count(*) from public.config
       where length(token_porta) = 36 and length(token_pc) = 36 and token_porta <> token_pc) = 1),
 
-  ('V15 primer administrador sembrat i actiu',
-    exists (select 1 from public.formadors
-             where email = 'o.vega.gonzalez@elprat.cat' and rol = 'admin' and actiu)),
+  ('V15 hi ha almenys un administrador actiu',
+    exists (select 1 from public.formadors where rol = 'admin' and actiu)),
 
   ('V16 dia Europe/Madrid (23:30 UTC del 31/12 = 1/1)',
     interna.dia_madrid('2026-12-31 23:30:00+00'::timestamptz) = date '2027-01-01'),

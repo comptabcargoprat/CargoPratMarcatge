@@ -102,10 +102,8 @@ create table if not exists public.formadors (
   creat_el timestamptz not null default now(),
   darrer_acces timestamptz
 );
--- Primer admin (sembrat per SQL)
-insert into public.formadors (email, nom, rol)
-values ('o.vega.gonzalez@elprat.cat', 'Oliver', 'admin')
-on conflict (email) do nothing;
+-- Primer admin: NO es sembra aquí perquè el repositori és públic i no ha de dur cap correu real.
+-- Afegeix-lo amb _privado/00.AltaAdmin.sql (fitxer local, fora del repositori) abans del primer accés.
 
 -- 2.3 Cursos i calendari
 create table if not exists public.cursos (

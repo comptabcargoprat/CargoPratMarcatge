@@ -5,7 +5,8 @@ dist/
 *.log
 *.tsbuildinfo
 
-# Entorno: solo lo local/secreto; .env.production y .env.example SÍ se suben
+# Entorno: solo lo local/secreto. .env.production y .env.example SÍ se suben
+# (solo contienen la URL y la clave publishable de Supabase, públicas por diseño)
 .env.local
 .env.*.local
 
@@ -13,7 +14,7 @@ dist/
 supabase/.temp/
 supabase/.branches/
 
-# Privado y entregas
+# Privado: datos reales, listados, entregas
 _privado/
 *.csv
 *.xlsx
@@ -22,7 +23,7 @@ _privado/
 *.dump
 *.zip
 
-# SO y editores
+# Sistema operativo y editores
 .DS_Store
 Thumbs.db
 .vscode/
